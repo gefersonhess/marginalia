@@ -1,3 +1,10 @@
+## [0.3.0]
+
+### Added
+
+- The agent exports a discussion to a folder as Markdown, for a repository, and imports it back.
+- Copy thread ID, on an open thread and an open side thread.
+
 ## [0.2.0]
 
 ### Changed

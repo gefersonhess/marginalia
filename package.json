@@ -1,6 +1,6 @@
 {
 	"name": "gefersonhess-marginalia",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "Discuss documents with other people and the session's agent: threads beside the text, side threads, canvases, versions and summaries.",
 	"keywords": [
 		"pi-roam-plugin"

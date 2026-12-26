@@ -13,7 +13,7 @@ import {
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, type ExecutionEnv } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
 	defineTool,
@@ -25,6 +25,7 @@ import {
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
+import { archiveFrom, archiveOf, filesOf, shortId } from "./archive.ts";
 import {
 	Comment,
 	CommentBody,
@@ -36,6 +37,7 @@ import {
 	Summary,
 	VersionNumber,
 } from "./contract.ts";
+import { readFolder, writeFolder } from "./folder.ts";
 import { documentText } from "./text.ts";
 
 const OPEN = agentTool(Workspace.name, "open");
@@ -48,7 +50,7 @@ export default defineFacet((_host, self) => {
 			"Discussion documents: versioned Markdown that several people discuss in threads beside the text (a proposal, " +
 			"a design, an RFC).",
 		instructions: INSTRUCTIONS,
-		tools: ({ here }) => [make(here), ...TOOLS],
+		tools: ({ here }) => [make(here), importFrom(here), ...TOOLS],
 	});
 	thingMention(self, DocumentKind, {
 		expand: async (document, budget, ctx) => {
@@ -86,6 +88,10 @@ const INSTRUCTIONS = [
 	"A person's `<marginalia-summary>` names a resolved `level`. Read its comments with threads, then call summarize once: " +
 		"what was decided and why, then anything still open, for someone who reads the document later. At most 45 words " +
 		"of plain sentences, without Markdown.",
+	"A discussion can be kept in a repository as Markdown: export writes it to a folder, import brings such a folder back as " +
+		"a new document. Use docs/discussions/<name> unless the person or the repository says otherwise. Export again to " +
+		"the same folder to update it. Commit only when asked. To read a saved discussion, read its README.md, then only the " +
+		"threads you need; import it when people want to see it here.",
 	"After any of these, say only that it is done: people read it beside the document.",
 ].join("\n");
 
@@ -105,6 +111,36 @@ function make(here: SessionObjects["here"]) {
 				),
 			}),
 	});
+}
+
+const Folder = str({ min: 1, max: 4_000 });
+
+function importFrom(here: SessionObjects["here"]) {
+	return defineTool({
+		name: "import",
+		description:
+			"Makes a discussion document in your session from a `folder` that export wrote, with its versions, threads, side " +
+			"threads and summaries. Everyone in it shows as imported. `name`: another name for it. Answers " +
+			`\`{ document }\`. Next, call ${OPEN}({ thing: document }). ${MAKER_NOTE}`,
+		parameters: obj({ folder: Folder, name: opt(str({ min: 1, max: 200 })) }),
+		structuredOutputSchema: obj({ document: DocumentId }),
+		execute: async ({ folder, name }, api, context) => {
+			const files = await readFolder(machineOf(api), folder, context);
+			const title = (name ?? archiveOf(files).name).slice(0, 200);
+			return answered({
+				document: await chord(
+					(ctx) => makeAsAgents(here, undefined, DocumentKind, { name: title, input: { files } }, ctx),
+					context,
+				),
+			});
+		},
+	});
+}
+
+function machineOf({ env }: { readonly env: ExecutionEnv | undefined }): ExecutionEnv {
+	if (env === undefined)
+		throw invalid("args", "marginalia: this conversation works on no machine, so it has no files");
+	return env;
 }
 
 const ThreadRow = obj({ thread: LevelId, summary: Summary, places: arr(Place), comments: arr(Comment) });
@@ -127,7 +163,7 @@ const TOOLS = [
 	defineTool({
 		name: "threads",
 		description:
-			`Reads a document's threads (${DOCUMENT_FROM}), or only \`thread\`: where each is in every version, its ` +
+			`Reads a document's threads (${DOCUMENT_FROM}), or only \`thread\` (its id, or the last part of it, as people copy it): where each is in every version, its ` +
 			"summary when resolved, and its comments, oldest first. A comment's `level` is the thread it is in, or the " +
 			"comment whose side thread it is in; `question` marks an agent's answer that a person posted.",
 		parameters: obj({ document: DocumentId, thread: opt(LevelId) }),
@@ -143,7 +179,7 @@ const TOOLS = [
 						until(held.comments, () => true, ctx),
 					]);
 					return threads.rows
-						.filter(({ thread }) => only === undefined || thread === only)
+						.filter(({ thread }) => only === undefined || thread === only || shortId(thread) === only)
 						.map((row) => ({
 							...row,
 							places: places.rows.filter(({ thread }) => thread === row.thread),
@@ -151,6 +187,38 @@ const TOOLS = [
 						}));
 				}, context),
 			}),
+	}),
+	defineTool({
+		name: "export",
+		description:
+			`Writes a document (${DOCUMENT_FROM}) with every version, thread and summary as Markdown into \`folder\`: ` +
+			"README.md lists the threads, threads/ holds one file each. Leaves out answers nobody posted, and drawings on " +
+			"canvases. Refuses a folder that holds something else. Answers `{ files }`, their paths in the folder.",
+		parameters: obj({ document: DocumentId, folder: Folder }),
+		structuredOutputSchema: obj({ files: arr(str()) }),
+		execute: async ({ document, folder }, api, context) => {
+			const env = machineOf(api);
+			const files = await chord(async (ctx) => {
+				const held = await getThingWith(DocumentKind, document, "read", ctx);
+				const [name, versions, threads, places, comments] = await Promise.all([
+					until(held.name, () => true, ctx),
+					until(held.versions, () => true, ctx),
+					until(held.threads, () => true, ctx),
+					until(held.places, () => true, ctx),
+					until(held.comments, () => true, ctx),
+				]);
+				const texts = await Promise.all(
+					versions.rows.map(async (row) => ({
+						...row,
+						markdown: (await held.source({ version: row.version }, ctx)).markdown,
+					})),
+				);
+				const rows = { threads: threads.rows, places: places.rows, comments: comments.rows };
+				return filesOf(archiveFrom({ name, versions: texts }, rows));
+			}, context);
+			await writeFolder(env, folder, files, context);
+			return answered({ files: files.map(({ path }) => path) });
+		},
 	}),
 	defineTool({
 		name: "comment",

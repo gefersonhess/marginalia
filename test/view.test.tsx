@@ -184,6 +184,33 @@ describe("a thread", () => {
 	});
 });
 
+describe("an imported discussion", () => {
+	it("shows its people as imported, and copies a thread's id as the files have it", async () => {
+		const files = [
+			{ path: "README.md", content: '---\nmarginalia: 1\ndocument: "Queue"\n---\n' },
+			{
+				path: "document.md",
+				content: `---\nversion: 1\nby: "Maya"\ndate: "2026-12-25 10:00 UTC"\n---\n\n${TEXT}\n`,
+			},
+			{
+				path: "threads/five-times-ab12.md",
+				content:
+					'---\nthread: "ab12"\non: "five times"\nstarted_in: 1\nstatus: "open"\n---\n\n' +
+					"### Maya · 2026-12-25 10:02 UTC · `cd34`\n\nWhy five?\n",
+			},
+		];
+		const page = await componentPage({ viewport: { width: 1300, height: 900, phone: false } });
+		page.show(await page.make(DocumentKind, { name: "Queue", input: { files } }), DocumentView);
+		await press(page, /Maya Why five/);
+		await says("Why five?");
+		within(openThread()).getByText("imported");
+		const copied: string[] = [];
+		navigator.clipboard.writeText = async (text) => void copied.push(text);
+		await press(page, "Copy thread ID");
+		await waitFor(() => assert.deepEqual(copied, ["ab12"]));
+	});
+});
+
 describe("a canvas in a thread", () => {
 	it("is a live board of the same place, which takes the mouse only while in use", async () => {
 		const { page, document: id } = await opened();

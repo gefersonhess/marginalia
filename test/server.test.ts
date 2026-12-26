@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -9,11 +11,13 @@ import {
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { archiveFrom, filesOf } from "../archive.ts";
 import { DocumentKind } from "../contract.ts";
 import { marginaliaPlugin } from "../plugin.ts";
 import marginaliaServer from "../server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const EXAMPLE = join(ROOT, "examples/job-queue");
 const FIRST = "# Queue\n\nFailed jobs are retried five times. Then a person looks at them.";
 const LATER = FIRST.replace("five times", "with a growing delay");
 
@@ -182,6 +186,41 @@ describe("versions", () => {
 			await refused(ref.save!({ base: 1, markdown: "Mine" }, ctx), "invalid", "newerVersion");
 			assert.equal((await ref.source!({}, ctx)).markdown, LATER);
 		});
+	});
+});
+
+describe("a saved discussion", () => {
+	it("is made from its files, the example's here, and says the same again", async () => {
+		const files = readdirSync(EXAMPLE, { recursive: true, withFileTypes: true })
+			.filter((entry) => entry.isFile())
+			.map((entry) => join(entry.parentPath, entry.name))
+			.map((path) => ({ path: relative(EXAMPLE, path), content: readFileSync(path, "utf8") }));
+		const back = await k.thingIn(k.pi, "Durable job queue", { files });
+		await k.holding(ann, k.pi, back, async (ref, ctx) => {
+			const { rows: versions } = await until(
+				ref.versions!,
+				({ rows }) => rows.length === 3,
+				within("versions", ctx),
+			);
+			const texts = await Promise.all(
+				versions.map(async (row) => ({ ...row, ...(await ref.source!({ version: row.version }, ctx)) })),
+			);
+			const rows = {
+				threads: (await until(ref.threads!, () => true, ctx)).rows,
+				places: (await until(ref.places!, () => true, ctx)).rows,
+				comments: (await until(ref.comments!, () => true, ctx)).rows,
+			};
+			const again = filesOf(archiveFrom({ name: "Durable job queue", versions: texts }, rows));
+			const byPath = (a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : 1);
+			assert.deepEqual([...again].sort(byPath), files.sort(byPath));
+		});
+	});
+
+	it("is refused whole when a file is broken", async () => {
+		await assert.rejects(
+			k.thingIn(k.pi, "Broken", { files: [{ path: "README.md", content: "# Hello" }] }),
+			/README\.md: needs a header/,
+		);
 	});
 });
 

@@ -1,4 +1,5 @@
 import {
+	arr,
 	bool,
 	EpochMs,
 	editor,
@@ -32,10 +33,14 @@ export const VersionNumber = int({ min: 1, max: 1_000_000 });
 export const Markdown = str({ max: MARKDOWN_MAX });
 export const CommentBody = str({ min: 1, max: COMMENT_MAX });
 
+/** A saved discussion's files, `path` relative to its folder. */
+export const Files = arr(obj({ path: str({ max: 500 }), content: str() }));
+
 /** A level holds comments: a thread, or the side thread under one comment. Its id is that thread's or comment's. */
 export const LevelId = Id;
 
-export const Author = obj({ kind: oneOf("person", "agent"), name: str() });
+/** `imported`: the name came with a file, and names no one here. */
+export const Author = obj({ kind: oneOf("person", "agent"), name: str(), imported: opt(bool()) });
 export type Author = Static<typeof Author>;
 
 /** What a resolved level says. `waiting`: an agent was asked for the text and hasn't answered. */
@@ -111,7 +116,8 @@ export const DocumentView = marginaliaPlugin.view("document");
 export const DocumentKind = marginaliaPlugin.thing("document", {
 	version: 1,
 	make: { atLeast: editor },
-	input: obj({ markdown: opt(Markdown) }),
+	/** `files`: a discussion saved in a repository, instead of a first text. */
+	input: obj({ markdown: opt(Markdown), files: opt(Files) }),
 	state: {
 		versions: listOf(Version),
 		threads: listOf(Thread),

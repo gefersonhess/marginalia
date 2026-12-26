@@ -41,6 +41,25 @@ it.
   the old ones). Once they are gone, a line at that place opens the thread with the old text, and the version menu opens
   every version with its threads.
 
+## Keep a discussion in a repository
+
+Ask the session's agent, in your own words:
+
+- "Export this discussion to the repo" writes it to `docs/discussions/<name>` as Markdown. Export again to update the files.
+- "Import the discussion in docs/discussions/job-queue" brings it back as a document you can read, navigate and go on
+  discussing.
+
+[`examples/job-queue`](examples/job-queue/README.md) is an exported discussion:
+
+- `README.md` lists the threads with their summaries. Agents and people start there.
+- `document.md` is the newest text, `versions/` holds the earlier ones.
+- `threads/` holds a file per thread: the main thread first, then each side thread in a section of its own.
+
+Every thread and comment has an id that never changes, in the files and in Marginalia (**Copy thread ID**), so a commit or
+a message to an agent can name it. Imported people show as "imported": their names come from the files, not from accounts.
+Answers nobody posted stay out, and a canvas leaves only a note that it was there. An import is a new document; it doesn't
+merge into one you already have.
+
 ## Develop
 
 Needs Node 26.15 or later.

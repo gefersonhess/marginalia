@@ -91,6 +91,10 @@ export default defineFacet((host) => {
 			const people = await ctx.get(People, {});
 			const person = maker.kind === "person" ? await people.named({ person: maker.person }, ctx) : null;
 			const author: Author = person === null ? AGENT : { kind: "person", name: person.name };
+			if (input.files !== undefined) {
+				await store.restore({ document, files: input.files }, ctx);
+				return;
+			}
 			await store.create({ document, markdown: input.markdown ?? "", author }, ctx);
 		},
 		deleted: async (document, ctx) => {

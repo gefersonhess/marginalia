@@ -22,11 +22,13 @@ import {
 	type Tx,
 	uuidv7,
 } from "@earendil-works/pi-roam/v1";
+import { type Archive, ArchiveError, type ArchiveFile, archiveOf } from "./archive.ts";
 import {
 	Answer,
 	Author,
 	Comment,
 	DocumentId,
+	Files,
 	LevelId,
 	NewComment,
 	NewThread,
@@ -59,6 +61,7 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		comments: queries(Comment, { ofDocument: OfDocument }),
 		answers: queries(Answer, { ofPerson: obj({ document: DocumentId, person: PersonId }) }),
 		create: method(obj({ document: DocumentId, markdown: str(), author: Author }), nul()),
+		restore: method(obj({ document: DocumentId, files: Files }), nul()),
 		save: method(obj({ document: DocumentId, author: Author, draft: NewVersion }), obj({ version: VersionNumber })),
 		source: method(
 			obj({ document: DocumentId, version: opt(VersionNumber) }),
@@ -242,6 +245,34 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if ((await latest(tx, document)) === 0) putVersion(tx, document, 1, markdown, author);
 					return null;
 				}, ctx),
+			restore: ({ document, files }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await latest(tx, document)) > 0) return null;
+					const archive = read(files);
+					const texts = new Map(archive.versions.map((row) => [row.version, documentText(row.markdown)]));
+					const compare = comparisons(texts);
+					for (const { markdown, ...row } of archive.versions) {
+						tx.put(versions, { document, ...row });
+						tx.put(sources, { document, version: row.version, markdown });
+					}
+					let count = 0;
+					for (const { thread: name, on, summary, comments: rows } of archive.threads) {
+						const thread = importedId(count++, name);
+						const ids = new Map([[name, thread]]);
+						for (const { comment } of rows) ids.set(comment, importedId(count++, comment));
+						tx.put(threads, { document, thread, summary });
+						const first = placeAt(texts.get(on.version)!, thread, on.version, on);
+						for (const place of placesFrom(first, texts, compare)) putPlace(tx, document, place);
+						for (const { attached, body, ...row } of rows) {
+							const comment = ids.get(row.comment)!;
+							const replyTo = row.replyTo && ids.get(row.replyTo)!;
+							const text = attached === null ? body : `${body}\n\n${LOST_CANVAS}`.trim();
+							const kept = { ...row, comment, thread, level: ids.get(row.level)!, replyTo, body: text };
+							tx.put(comments, { document, comment, row: { ...kept, attached: null, asked: false } });
+						}
+					}
+					return null;
+				}, ctx),
 			source: ({ document, version }, ctx) =>
 				self.tx(async (tx) => {
 					const number = version ?? (await latest(tx, document));
@@ -280,16 +311,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						throw invalid("args", "marginalia: no words are selected", { message: messages.message("noWords") });
 					}
 					const thread = uuidv7();
-					let last = placeAt(text, thread, version, range);
-					putPlace(tx, document, last);
+					const texts = new Map([[version, text]]);
 					const newest = await latest(tx, document);
-					for (let next = version + 1; next <= newest; next++) {
-						const [before, after] = [last.version, next].map((v) => sourceOf(tx, document, v));
-						const [from, to] = [documentText(await before!), documentText(await after!)];
-						const place = followed(last, new Comparison(from.text, to.text), next, to);
-						putPlace(tx, document, place);
-						if (place.quote !== null) last = place;
-					}
+					for (let next = version + 1; next <= newest; next++)
+						texts.set(next, documentText(await sourceOf(tx, document, next)));
+					const first = placeAt(text, thread, version, range);
+					for (const place of placesFrom(first, texts, comparisons(texts))) putPlace(tx, document, place);
 					tx.put(threads, { document, thread, summary: null });
 					const comment = uuidv7();
 					const row = {
@@ -434,6 +461,45 @@ function followed({ thread, start, end }: Place, since: Comparison, version: num
 	const { range, found } = since.carry({ start, end });
 	return found ? placeAt(text, thread, version, range) : { thread, version, ...range, quote: null, diagram: false };
 }
+
+function read(files: readonly ArchiveFile[]): Archive {
+	try {
+		return archiveOf(files);
+	} catch (error) {
+		if (error instanceof ArchiveError) throw invalid("args", `marginalia: ${error.message}`);
+		throw error;
+	}
+}
+
+type Texts = ReadonlyMap<number, DocumentText>;
+type Compare = (from: number, to: number) => Comparison;
+
+/** Compares two versions once, however many threads ask. */
+function comparisons(texts: Texts): Compare {
+	const made = new Map<string, Comparison>();
+	return (from, to) => {
+		const key = `${from}:${to}`;
+		const comparison = made.get(key) ?? new Comparison(texts.get(from)!.text, texts.get(to)!.text);
+		made.set(key, comparison);
+		return comparison;
+	};
+}
+
+/** Where a thread is from `first`, its start, through the newest version. */
+function* placesFrom(first: Place, texts: Texts, compare: Compare): Generator<Place> {
+	yield first;
+	let last = first;
+	for (let version = first.version + 1; texts.has(version); version++) {
+		const place = followed(last, compare(last.version, version), version, texts.get(version)!);
+		yield place;
+		if (place.quote !== null) last = place;
+	}
+}
+
+const LOST_CANVAS = "*A canvas was here. It wasn't saved with the discussion.*";
+
+/** Ends in the id from the file, and sorts in the files' order before every id made here. */
+const importedId = (index: number, id: string) => `${String(index).padStart(8, "0")}-${id}`;
 
 function words(text: string): string {
 	const body = text.trim();
