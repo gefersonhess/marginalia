@@ -1,0 +1,71 @@
+import type { Element, Nodes, Text } from "hast";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmFromMarkdown } from "mdast-util-gfm";
+import { toHast } from "mdast-util-to-hast";
+import { gfm } from "micromark-extension-gfm";
+import type { Range } from "./words.ts";
+
+/** One paragraph, heading, list, table or diagram. `start` is its place in the whole text. */
+export type Block = { readonly start: number; readonly text: string } & (
+	| { readonly kind: "prose"; readonly element: Element }
+	| { readonly kind: "diagram" }
+);
+
+export type DocumentText = { readonly text: string; readonly blocks: readonly Block[] };
+
+/**
+ * A document as its readers see it. The server and the page both call this, so an offset the page measures in a block
+ * names the same words on the server.
+ */
+export function documentText(markdown: string): DocumentText {
+	const tree = toHast(fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }), {
+		handlers: { html: (_state, node: { readonly value: string }): Text => ({ type: "text", value: node.value }) },
+	});
+	const blocks: Block[] = [];
+	let start = 0;
+	for (const node of tree.type === "root" ? tree.children : []) {
+		const element = elementOf(node);
+		if (element === undefined) continue;
+		const diagram = diagramOf(element);
+		const text = diagram ?? textOf(element);
+		blocks.push(diagram === undefined ? { kind: "prose", start, text, element } : { kind: "diagram", start, text });
+		start += text.length + 1;
+	}
+	return { text: blocks.map((block) => block.text).join("\n"), blocks };
+}
+
+export function titleOf({ blocks }: DocumentText): string | undefined {
+	const heading = blocks.find((block) => block.kind === "prose" && /^h[1-6]$/.test(block.element.tagName));
+	return heading?.text.trim() || undefined;
+}
+
+export function blockAt({ blocks }: DocumentText, at: number): Block | undefined {
+	return blocks.findLast((block) => block.start <= at);
+}
+
+export const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
+
+/** `range` without the spaces around its words, or undefined when it has none. */
+export function trimmed(text: string, { start, end }: Range): Range | undefined {
+	const words = text.slice(start, end);
+	const from = words.search(/\S/);
+	return from < 0 ? undefined : { start: start + from, end: start + words.trimEnd().length };
+}
+
+function elementOf(node: Nodes): Element | undefined {
+	if (node.type === "element") return node;
+	if (node.type !== "text" || node.value.trim() === "") return undefined;
+	return { type: "element", tagName: "p", properties: {}, children: [node] };
+}
+
+function diagramOf({ tagName, children: [code] }: Element): string | undefined {
+	if (tagName !== "pre" || code?.type !== "element") return undefined;
+	const { className } = code.properties;
+	const isMermaid = Array.isArray(className) && className.includes("language-mermaid");
+	return isMermaid ? textOf(code).trim() || undefined : undefined;
+}
+
+export function textOf(node: Nodes): string {
+	if (node.type === "text") return node.value;
+	return "children" in node ? node.children.map(textOf).join("") : "";
+}

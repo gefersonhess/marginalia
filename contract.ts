@@ -1,0 +1,167 @@
+import {
+	bool,
+	EpochMs,
+	editor,
+	type IdOf,
+	int,
+	listOf,
+	method,
+	nul,
+	obj,
+	oneOf,
+	opt,
+	participant,
+	type Static,
+	str,
+	ThingId,
+	union,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
+import { messages } from "./messages.ts";
+import { marginaliaPlugin } from "./plugin.ts";
+
+export { messages } from "./messages.ts";
+
+const MARKDOWN_MAX = 1024 * 1024;
+export const COMMENT_MAX = 20_000;
+const QUESTION_MAX = 4_000;
+
+const Id = str({ min: 1, max: 100 });
+const Position = int({ min: 0, max: MARKDOWN_MAX });
+export const VersionNumber = int({ min: 1, max: 1_000_000 });
+export const Markdown = str({ max: MARKDOWN_MAX });
+export const CommentBody = str({ min: 1, max: COMMENT_MAX });
+
+/** A level holds comments: a thread, or the side thread under one comment. Its id is that thread's or comment's. */
+export const LevelId = Id;
+
+export const Author = obj({ kind: oneOf("person", "agent"), name: str() });
+export type Author = Static<typeof Author>;
+
+/** What a resolved level says. `waiting`: an agent was asked for the text and hasn't answered. */
+export const Summary = union([nul(), obj({ text: str(), waiting: bool() })]);
+export type Summary = Static<typeof Summary>;
+
+export const Version = obj({ version: VersionNumber, author: Author, note: str(), at: EpochMs });
+export type Version = Static<typeof Version>;
+
+export const Thread = obj({ thread: Id, summary: Summary });
+export type Thread = Static<typeof Thread>;
+
+/** Where a thread's words are in one version. `quote` is null once they are gone, `start` then the closest text left. */
+export const Place = obj({
+	thread: Id,
+	version: VersionNumber,
+	start: int(),
+	end: int(),
+	quote: union([str(), nul()]),
+	diagram: bool(),
+});
+export type Place = Static<typeof Place>;
+
+export const Comment = obj({
+	comment: Id,
+	thread: Id,
+	level: LevelId,
+	replyTo: union([Id, nul()]),
+	author: Author,
+	quote: str(),
+	/** What a person asked, for a comment that is an agent's answer. */
+	question: str(),
+	body: str(),
+	/** A thing of the same place shown in the comment: a canvas, or anything else with a view. */
+	attached: union([ThingId, nul()]),
+	/** Someone asked the agent to reply to it. */
+	asked: bool(),
+	summary: Summary,
+	at: EpochMs,
+});
+export type Comment = Static<typeof Comment>;
+
+/** An agent's answer to one person's question, listed only for them until they post it. `body` is null while it is awaited. */
+export const Answer = obj({ answer: Id, question: str(), body: union([str(), nul()]) });
+export type Answer = Static<typeof Answer>;
+
+/** What a comment says: words, a thing it shows, or one of the caller's answers. */
+const Said = { body: opt(CommentBody), attached: opt(ThingId), answer: opt(Id) };
+
+export const NewThread = obj({ version: VersionNumber, start: Position, end: Position, ...Said });
+export const NewComment = obj({ level: LevelId, replyTo: opt(Id), quote: opt(str({ max: 2_000 })), ...Said });
+export const Question = obj({
+	question: str({ min: 1, max: QUESTION_MAX }),
+	version: VersionNumber,
+	level: opt(LevelId),
+	quote: opt(str({ max: 2_000 })),
+});
+export type Question = Static<typeof Question>;
+
+export const NewVersion = obj({ base: VersionNumber, markdown: Markdown, note: opt(str({ max: 300 })) });
+
+/** A request in a session's transcript: a private question, a comment to reply to, or a level to summarize. */
+export type RequestData = {
+	readonly document: string;
+	readonly name: string;
+	readonly kind: "question" | "comment" | "summary";
+	readonly words: string;
+};
+export const RequestEntry = marginaliaPlugin.entry<RequestData>("request");
+
+export const DocumentView = marginaliaPlugin.view("document");
+
+export const DocumentKind = marginaliaPlugin.thing("document", {
+	version: 1,
+	make: { atLeast: editor },
+	input: obj({ markdown: opt(Markdown) }),
+	state: {
+		versions: listOf(Version),
+		threads: listOf(Thread),
+		places: listOf(Place),
+		comments: listOf(Comment),
+		answers: listOf(Answer),
+	},
+	methods: {
+		source: method(obj({ version: opt(VersionNumber) }), obj({ version: VersionNumber, markdown: str() })),
+		startThread: method(NewThread, obj({ thread: Id, comment: Id })),
+		reply: method(NewComment, obj({ comment: Id })),
+		resolve: method(obj({ level: LevelId, summary: opt(CommentBody) }), nul()),
+		reopen: method(obj({ level: LevelId }), nul()),
+		/** Asks the session's agent to summarize a resolved level. */
+		requestSummary: method(obj({ level: LevelId }), nul()),
+		/** Asks the session's agent to reply to a comment, for everyone to read. */
+		callAgent: method(obj({ comment: Id }), nul()),
+		ask: method(Question, obj({ answer: Id })),
+		discard: method(obj({ answer: Id }), nul()),
+		save: method(NewVersion, obj({ version: VersionNumber })),
+		fillAnswer: method(obj({ answer: Id, body: CommentBody }), nul()),
+		/** Writes a summary someone waits for. Refused once the level was reopened. */
+		fillSummary: method(obj({ level: LevelId, summary: CommentBody }), nul()),
+	},
+	ticks: {
+		read: {
+			label: messages.message("tickRead"),
+			gives: ["versions", "threads", "places", "comments", "source"],
+			atLeast: viewer,
+		},
+		comment: {
+			label: messages.message("tickComment"),
+			gives: ["read", "startThread", "reply", "resolve", "reopen"],
+			atLeast: participant,
+		},
+		consult: {
+			label: messages.message("tickConsult"),
+			for: "people",
+			gives: ["read", "answers", "ask", "discard", "callAgent", "requestSummary"],
+			atLeast: participant,
+		},
+		write: { label: messages.message("tickWrite"), gives: ["read", "save"], atLeast: editor },
+		assist: {
+			label: messages.message("tickAssist"),
+			for: "agents",
+			gives: ["read", "fillAnswer", "fillSummary"],
+			atLeast: participant,
+		},
+	},
+});
+
+export type DocumentId = IdOf<typeof DocumentKind>;
+export const DocumentId = str<DocumentId>();

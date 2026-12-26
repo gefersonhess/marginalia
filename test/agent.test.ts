@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+	type Ctx,
+	BACKGROUND_CONTEXT as context,
+	type PiRoamPrincipal,
+	type Reference,
+	until,
+} from "@earendil-works/pi-roam/v1";
+import {
+	owner,
+	refused,
+	TEST_MODEL_PROVIDER,
+	type TestHarness,
+	type TestServer,
+	testHarness,
+	testServer,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { type DocumentId, DocumentKind } from "../contract.ts";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const TEXT = "Failed jobs are retried five times.";
+const TOOL = "tools.gefersonhess__marginalia__document__";
+
+let t: TestServer;
+let h: TestHarness;
+beforeEach(async () => {
+	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
+	h = await testHarness(t, { plugins: [ROOT] }, context);
+});
+afterEach(async () => {
+	try {
+		await h?.close(context);
+	} finally {
+		await t?.close(context);
+	}
+});
+
+const call = (code: string) => fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" });
+const done = fauxAssistantMessage([fauxText("Done.")]);
+
+/** Runs `code` as the agent's script and answers what the script returned. */
+async function script(code: string) {
+	h.respond([call(code), done]);
+	assert.equal((await h.ask("Go on.", context)).status, "done");
+	const { text } = h.results().at(-1)!;
+	return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+}
+
+type Held = Reference<typeof DocumentKind.contract>;
+
+async function asOwner(document: DocumentId, run: (ref: Held, ctx: Ctx<PiRoamPrincipal>) => Promise<void>) {
+	const principal = await owner(t, context);
+	await t.host.root(
+		async (ctx) => {
+			const ref = await ctx.get(DocumentKind.contract, { workspace: h.workspace, thing: document });
+			await until(ref.state, () => ref.reply !== undefined, within("the document", ctx));
+			await run(ref, ctx);
+		},
+		context,
+		{ principal },
+	);
+}
+
+const made = async () =>
+	(await script(`return await ${TOOL}make({ name: "Queue", markdown: ${JSON.stringify(TEXT)} });`))
+		.document as DocumentId;
+
+describe("the session's agent", () => {
+	it("makes a document, comments on words, reads the threads and saves a version", async () => {
+		const document = await made();
+		const { threads, version } = await script(`
+			const document = "${document}";
+			const { thread } = await ${TOOL}comment({ document, quote: "five times", body: "Why five?" });
+			await ${TOOL}reply({ document, level: thread, body: "Because." });
+			const { version } = await ${TOOL}save({ document, base: 1, markdown: "Now: ${TEXT}", note: "Now" });
+			return { ...(await ${TOOL}threads({ document })), version };`);
+		assert.equal(version, 2);
+		assert.deepEqual(
+			threads[0].comments.map(({ body, author }: { body: string; author: { kind: string } }) => [body, author.kind]),
+			[
+				["Why five?", "agent"],
+				["Because.", "agent"],
+			],
+		);
+		assert.deepEqual(
+			threads[0].places.map(({ quote }: { quote: string }) => quote),
+			["five times", "five times"],
+		);
+	});
+
+	it("answers a person's question for them alone, and they post it", async () => {
+		const document = await made();
+		await asOwner(document, async (ref, ctx) => {
+			const { answer } = await ref.ask!({ question: "Why five?", version: 1, quote: "five times" }, ctx);
+			await script(
+				`return await ${TOOL}answer({ document: "${document}", answer: "${answer}", body: "To give up in time." });`,
+			);
+			const { rows } = await until(ref.answers!, ({ rows }) => rows[0]?.body != null, within("the answer", ctx));
+			assert.deepEqual(rows, [{ answer, question: "Why five?", body: "To give up in time." }]);
+			await ref.startThread!({ version: 1, start: 0, end: 11, answer }, ctx);
+			const comments = await until(ref.comments!, ({ rows }) => rows.length === 1, within("the post", ctx));
+			assert.deepEqual(
+				[comments.rows[0]!.question, comments.rows[0]!.body, comments.rows[0]!.author.kind],
+				["Why five?", "To give up in time.", "person"],
+			);
+			await until(ref.answers!, ({ rows }) => rows.length === 0, within("no answer left", ctx));
+		});
+	});
+
+	it("replies in the thread for everyone, with a thing it made", async () => {
+		const document = await made();
+		await asOwner(document, async (ref, ctx) => {
+			const { thread, comment } = await ref.startThread!({ version: 1, start: 0, end: 11, body: "Draw it?" }, ctx);
+			await ref.callAgent!({ comment }, ctx);
+			await until(ref.comments!, ({ rows }) => rows[0]?.asked === true, within("the wait", ctx));
+			await script(`
+				const { document: drawing } = await ${TOOL}make({ name: "Drawing", markdown: "Here" });
+				return await ${TOOL}reply({ document: "${document}", level: "${thread}", replyTo: "${comment}", body: "Here.", attached: drawing });`);
+			const { rows } = await until(ref.comments!, ({ rows }) => rows.length === 2, within("the reply", ctx));
+			assert.deepEqual([rows[1]!.author.kind, rows[1]!.replyTo, rows[1]!.level], ["agent", comment, thread]);
+			assert.ok(rows[1]!.attached !== null && rows[1]!.attached !== document);
+		});
+	});
+
+	it("writes the summary of a resolved thread", async () => {
+		const document = await made();
+		await asOwner(document, async (ref, ctx) => {
+			const { thread } = await ref.startThread!({ version: 1, start: 0, end: 11, body: "Which jobs?" }, ctx);
+			await ref.resolve!({ level: thread }, ctx);
+			await ref.requestSummary!({ level: thread }, ctx);
+			await until(ref.threads!, ({ rows }) => rows[0]?.summary?.waiting === true, within("the wait", ctx));
+			await script(
+				`return await ${TOOL}summarize({ document: "${document}", level: "${thread}", summary: "All jobs." });`,
+			);
+			const { rows } = await until(
+				ref.threads!,
+				({ rows }) => rows[0]?.summary?.waiting === false,
+				within("the summary", ctx),
+			);
+			assert.deepEqual(rows[0]!.summary, { text: "All jobs.", waiting: false });
+			await ref.reopen!({ level: thread }, ctx);
+			await refused(ref.requestSummary!({ level: thread }, ctx), "invalid", "gone");
+		});
+	});
+});

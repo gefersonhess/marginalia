@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gefersonhess.marginalia",
+	"version": "0.2.0",
+	"title": "Marginalia",
+	"description": "Discuss documents with other people and the session's agent: threads beside the text, side threads, canvases, versions and summaries.",
+	"icon": "forum"
+}
