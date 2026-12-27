@@ -1,10 +1,24 @@
-import type { EpochMs } from "@earendil-works/pi-roam/v1";
-import type { Author, Comment, Place, Summary, Thread, Version } from "./contract.ts";
-import { type DocumentText, documentText, oneLine } from "./text.ts";
+import {
+	arr,
+	bool,
+	checkValue,
+	type EpochMs,
+	int,
+	obj,
+	opt,
+	type Schema,
+	type Static,
+	str,
+} from "@earendil-works/pi-roam/v1";
+import { parse, stringify } from "yaml";
+import type { Author, Comment, LogEntry, Place, Thread, Version } from "./contract.ts";
+import { type DocumentText, documentText, oneLine, shortId, slugOf } from "./text.ts";
 import type { Range } from "./words.ts";
 
 /** A discussion as it leaves for a repository and comes back: every id short, answers nobody posted left out. */
 export type Archive = {
+	/** The document it was made from; an import makes another. */
+	readonly document: string;
 	readonly name: string;
 	readonly versions: readonly (Version & { readonly markdown: string })[];
 	readonly threads: readonly ArchivedThread[];
@@ -14,215 +28,263 @@ export type ArchivedThread = {
 	readonly thread: string;
 	/** The words the thread started on, in the version it started in. */
 	readonly on: Range & { readonly version: number; readonly quote: string; readonly diagram: boolean };
-	/** The first version without those words. */
-	readonly changedIn?: number | undefined;
-	readonly summary: Summary;
-	readonly comments: readonly ArchivedComment[];
+	/** What happened in it, oldest first. */
+	readonly log: readonly ArchivedEntry[];
 };
 
+export type ArchivedEntry = ArchivedComment | ArchivedEvent;
+
 /** `level`: the thread's id, or that of the comment whose side thread it is in. */
-export type ArchivedComment = Omit<Comment, "thread" | "attached" | "asked"> & { readonly attached: string | null };
+export type ArchivedComment = { readonly type: "comment"; readonly id: string } & Pick<
+	Comment,
+	"level" | "replyTo" | "author" | "quote" | "question" | "body" | "version" | "at"
+> & { readonly attached: string | null };
+
+/** Without an author and a time when a level was resolved before Marginalia recorded them. */
+export type ArchivedEvent = Pick<LogEntry, "type" | "level" | "summary"> &
+	Partial<Pick<LogEntry, "author" | "at">> & { readonly id: string };
 
 export type ArchiveFile = { readonly path: string; readonly content: string };
 
-const FORMAT = 1;
-const SLUG_MAX = 40;
 const TITLE_MAX = 80;
 const AGENT = "Agent";
-
-const COMMENT = /^### (.+) · (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC · `([^`]+)`$/;
-const SIDE = /^## Side thread `([^`]+)` · (open|resolved)$/;
-const POINTER = /^→ Side thread `/;
-const DETAIL = /^↳ (\w+):? (.*)$/;
-const SUMMARY = "**Summary:** ";
-/** A line of a comment that would read as one of the file's own. */
-const LOOKALIKE = /^\\*(?=### .+ · `|## Side thread `|→ Side thread `|↳ )/;
-const THREAD_FILE = /^threads\/.*?([^-/]+)\.md$/;
-
-/** An id's part that differs between any two ids. An id that came from a file ends in it too. */
-export const shortId = (id: string): string => id.slice(id.lastIndexOf("-") + 1);
+const INDEX = "README.md";
+const DISCUSSION = "discussion.yaml";
+const NEWEST = "document.md";
+const GENERATED = "<!-- Marginalia writes this file again at every sync, so don't edit it. -->";
+const THREAD_FILE = /^threads\/.*?([^-/]+)\.yaml$/;
 
 export const threadIdOf = (path: string): string | undefined => path.match(THREAD_FILE)?.[1];
 
-export const isArchiveIndex = (content: string): boolean => fieldsOf(content).fields.marginalia !== undefined;
+export const isGenerated = (content: string): boolean => content.startsWith(GENERATED);
+
+const pathOfVersion = (version: number, latest: number) => (version === latest ? NEWEST : `versions/${version}.md`);
 
 type Rows = {
 	readonly threads: readonly Thread[];
 	readonly places: readonly Place[];
 	readonly comments: readonly Comment[];
+	readonly log: readonly LogEntry[];
 };
 
 export function archiveFrom(
-	{ name, versions }: Omit<Archive, "threads">,
-	{ threads, places, comments }: Rows,
+	{ document, name, versions }: Omit<Archive, "threads">,
+	{ threads, places, comments, log }: Rows,
 ): Archive {
 	const placed = Map.groupBy(places, ({ thread }) => thread);
 	const said = Map.groupBy(comments, ({ thread }) => thread);
+	const happened = Map.groupBy(log, ({ thread }) => thread);
 	return {
+		document: shortId(document),
 		name,
 		versions,
 		threads: threads
-			.map(({ thread, summary }) => {
-				const [first, ...later] = placed.get(thread)!;
-				const { version, start, end, quote, diagram } = first!;
+			.map((row) => {
+				const { version, start, end, quote, diagram } = placed.get(row.thread)![0]!;
 				return {
-					thread: shortId(thread),
+					thread: shortId(row.thread),
 					on: { version, start, end, quote: quote ?? "", diagram },
-					changedIn: later.find((place) => place.quote === null)?.version,
-					summary,
-					comments: said.get(thread)!.map(({ thread: _, asked: __, ...row }) => ({
-						...row,
-						comment: shortId(row.comment),
-						level: shortId(row.level),
-						replyTo: row.replyTo && shortId(row.replyTo),
-					})),
+					log: logOf(row, said.get(row.thread) ?? [], happened.get(row.thread) ?? []),
 				};
 			})
 			.sort((a, b) => a.on.version - b.on.version || a.on.start - b.on.start),
 	};
 }
 
-export function filesOf({ name, versions, threads }: Archive): readonly ArchiveFile[] {
+function logOf(thread: Thread, comments: readonly Comment[], log: readonly LogEntry[]): readonly ArchivedEntry[] {
+	const entries = [
+		...comments.map((row) => ({ key: row.comment, entry: commentOf(row) })),
+		...log.map((row) => ({
+			key: row.entry,
+			entry: {
+				type: row.type,
+				id: shortId(row.entry),
+				level: shortId(row.level),
+				author: row.author,
+				at: row.at,
+				summary: row.summary,
+			},
+		})),
+		...unrecorded(thread, comments, log),
+	];
+	return entries.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map(({ entry }) => entry);
+}
+
+/** The levels that were resolved before Marginalia recorded it, each right after its last comment from then. */
+function unrecorded(thread: Thread, comments: readonly Comment[], log: readonly LogEntry[]) {
+	const inside = Map.groupBy(comments, ({ level }) => level);
+	const allIn = (level: string): readonly string[] =>
+		(inside.get(level) ?? []).flatMap(({ comment }) => [comment, ...allIn(comment)]);
+	const levels = [
+		{ level: thread.thread, summary: thread.summary },
+		...comments.map(({ comment, summary }) => ({ level: comment, summary })),
+	];
+	return levels.flatMap(({ level, summary }) => {
+		const first = log.find((entry) => entry.level === level && (entry.type === "reopen" || isSummary(entry)));
+		const isMissing = first === undefined ? summary !== null : first.type !== "resolve";
+		if (!isMissing) return [];
+		const before = allIn(level).filter((id) => first === undefined || id < first.entry);
+		const id = `${shortId(level)}-resolved`;
+		const text = first === undefined ? (summary?.text ?? "") : "";
+		const entry = { type: "resolve", id, level: shortId(level), summary: text } as const;
+		return [{ key: `${before.reduce((a, b) => (a > b ? a : b), level)}~`, entry }];
+	});
+}
+
+function commentOf({ comment, thread: _, asked: __, summary: ___, ...row }: Comment): ArchivedComment {
+	return {
+		...row,
+		type: "comment",
+		id: shortId(comment),
+		level: shortId(row.level),
+		replyTo: row.replyTo && shortId(row.replyTo),
+	};
+}
+
+const isSummary = ({ type }: Pick<LogEntry, "type">) => type === "resolve" || type === "summary";
+
+/** What each resolved level says after all of `log`. */
+export function summariesIn(log: readonly ArchivedEntry[]): ReadonlyMap<string, string> {
+	const summaries = new Map<string, string>();
+	for (const entry of log) {
+		if (entry.type === "comment") continue;
+		if (isSummary(entry)) summaries.set(entry.level, entry.summary);
+		else if (entry.type === "reopen") summaries.delete(entry.level);
+	}
+	return summaries;
+}
+
+const isResolved = ({ thread, log }: ArchivedThread) => summariesIn(log).has(thread);
+
+export function filesOf(archive: Archive): readonly ArchiveFile[] {
+	const { document, name, versions, threads } = archive;
 	const latest = versions.at(-1)?.version ?? 0;
 	return [
-		{ path: "README.md", content: indexOf(name, latest, threads) },
-		...versions.map(({ version, author, note, at, markdown }) => ({
-			path: version === latest ? "document.md" : `versions/${version}.md`,
-			content: `${header({ version, by: nameOf(author), date: stamp(at), note })}\n${markdown}\n`,
+		{ path: INDEX, content: indexOf(archive) },
+		{
+			path: DISCUSSION,
+			content: yaml({
+				document,
+				title: name,
+				versions: versions.map(({ version, author, note, at }) => ({
+					version,
+					...signed(author, at),
+					...(note === "" ? {} : { note }),
+				})),
+			}),
+		},
+		...versions.map(({ version, markdown }) => ({
+			path: pathOfVersion(version, latest),
+			content: `${markdown}\n`,
 		})),
 		...threads.map((thread) => ({ path: pathOf(thread), content: threadFile(thread) })),
 	];
 }
 
-function pathOf({ thread, on: { quote, diagram } }: ArchivedThread): string {
-	const words = (diagram ? "diagram" : quote).toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? ["thread"];
-	let slug = words[0]!.slice(0, SLUG_MAX);
-	for (const word of words.slice(1)) {
-		if (slug.length + word.length >= SLUG_MAX) break;
-		slug += `-${word}`;
-	}
-	return `threads/${slug}-${thread}.md`;
+const pathOf = ({ thread, on: { quote, diagram } }: ArchivedThread) =>
+	`threads/${slugOf(diagram ? "diagram" : quote, "thread")}-${thread}.yaml`;
+
+const yaml = (value: object) => stringify(value, { lineWidth: 0 });
+const signed = (author: Author, at: EpochMs) => ({
+	author: nameOf(author),
+	...(author.kind === "agent" ? { agent: true } : {}),
+	timestamp: stamp(at),
+});
+
+function threadFile(thread: ArchivedThread): string {
+	const { on, log } = thread;
+	return yaml({
+		thread: thread.thread,
+		selected_text: on.quote,
+		...(on.diagram ? { diagram: true } : {}),
+		position: `${on.start}-${on.end}`,
+		started_in: on.version,
+		status: isResolved(thread) ? "resolved" : "open",
+		log: log.map((entry) => ({
+			id: entry.id,
+			type: entry.type,
+			...(entry.level === thread.thread ? {} : { in: entry.level }),
+			...(entry.type === "comment" ? saidIn(entry) : happenedIn(entry)),
+		})),
+	});
 }
 
-function indexOf(name: string, latest: number, threads: readonly ArchivedThread[]): string {
-	const [open, resolved] = [threads.filter((t) => t.summary === null), threads.filter((t) => t.summary !== null)];
+const saidIn = ({ author, at, replyTo, quote, question, version, attached, body }: ArchivedComment) => ({
+	...(replyTo === null ? {} : { reply_to: replyTo }),
+	...(quote === "" ? {} : { quote }),
+	...signed(author, at),
+	...(question === "" ? {} : { question }),
+	...(version === undefined ? {} : { version }),
+	...(attached === null ? {} : { canvas: attached }),
+	text: body,
+});
+
+const happenedIn = ({ author, at, summary }: ArchivedEvent) => ({
+	...(author === undefined || at === undefined ? {} : signed(author, at)),
+	...(summary === "" ? {} : { summary }),
+});
+
+function indexOf({ name, versions, threads }: Archive): string {
+	const latest = versions.at(-1)?.version ?? 0;
+	const [open, resolved] = [threads.filter((t) => !isResolved(t)), threads.filter(isResolved)];
 	const row = (thread: ArchivedThread) => {
-		const { comments, changedIn, summary } = thread;
+		const comments = thread.log.filter((entry) => entry.type === "comment");
 		const people = [...new Set(comments.map(({ author }) => nameOf(author)))].join(", ");
-		const changed = changedIn === undefined ? "" : ` · text changed in version ${changedIn}`;
-		const facts = `\`${thread.thread}\` · ${counted(comments.length)} · ${people}${changed}`;
-		const text = summary?.text ? `\n  **${oneLine(summary.text)}**` : "";
-		return `- [${titleOf(thread).replace(/[[\]\\]/g, "\\$&")}](<${pathOf(thread)}>)\n  ${facts}${text}`;
+		const summary = oneLine(summariesIn(thread.log).get(thread.thread) ?? "");
+		const facts = `\`${thread.thread}\` · ${counted(comments.length, "comment")} · ${people}`;
+		return `- [${linkText(titleIn(thread))}](<${pathOf(thread)}>)\n  ${facts}${summary && `\n  **${summary}**`}`;
 	};
 	const list = (title: string, rows: readonly ArchivedThread[]) =>
 		rows.length === 0 ? [] : [`## ${title}`, rows.map(row).join("\n")];
 	return paragraphs(
-		header({ marginalia: FORMAT, document: name }).trimEnd(),
+		GENERATED,
 		`# ${oneLine(name)}`,
-		`Version ${latest} · ${open.length} open, ${resolved.length} resolved · [Current text](document.md)`,
-		"A discussion exported from [Marginalia](https://github.com/gefersonhess/marginalia). Read a thread's summary " +
-			"first, and its file for the reasons. An id such as `5d0e97a4c1b2` never changes, and is the same in every file.",
-		...list("Open", open),
-		...list("Resolved", resolved),
+		`Version ${latest} · ${open.length} open, ${resolved.length} resolved · [Current text](${NEWEST})`,
+		"A discussion from [Marginalia](https://github.com/gefersonhess/marginalia). Read the decisions first, and open a " +
+			"thread's file for the reasons. An id such as `5d0e97a4c1b2` never changes, and is the same in every file.",
+		...list("Decisions", resolved),
+		...list("Open questions", open),
 	);
 }
 
-function threadFile(thread: ArchivedThread): string {
-	const { on, changedIn, summary, comments } = thread;
-	const inside = Map.groupBy(comments, ({ level }) => level);
-	const count = (level: string): number =>
-		(inside.get(level) ?? []).reduce((sum, { comment }) => sum + 1 + count(comment), 0);
-	const level = (id: string): readonly string[] => {
-		const rows = inside.get(id) ?? [];
-		return [
-			...rows.map((row) => {
-				const size = count(row.comment);
-				return paragraphs(commentText(row), size > 0 ? pointer(row, size) : "").trimEnd();
-			}),
-			...rows.filter(({ comment }) => inside.has(comment)).flatMap(side),
-		];
-	};
-	const side = (row: ArchivedComment): readonly string[] => [
-		`## Side thread \`${row.comment}\` · ${statusOf(row.summary)}`,
-		`Under ${nameOf(row.author)}'s comment “${cut(row.body)}”`,
-		quoted(row.summary),
-		...level(row.comment),
-	];
-	return paragraphs(
-		header({
-			thread: thread.thread,
-			on: on.quote,
-			...(on.diagram ? { diagram: true } : {}),
-			started_in: on.version,
-			position: `${on.start}-${on.end}`,
-			...(changedIn === undefined ? {} : { changed_in: changedIn }),
-			status: statusOf(summary),
-		}).trimEnd(),
-		`# On ${on.diagram ? "the diagram" : `“${titleOf(thread)}”`}`,
-		quoted(summary),
-		...level(thread.thread),
-	);
-}
-
-function commentText({ comment, author, at, replyTo, quote, question, body, attached }: ArchivedComment): string {
-	const by = question === "" ? nameOf(author) : `${AGENT}, posted by ${nameOf(author)}`;
-	return paragraphs(
-		`### ${by} · ${stamp(at)} · \`${comment}\``,
-		replyTo === null ? "" : `↳ Reply to \`${replyTo}\``,
-		quote === "" ? "" : `↳ On “${quote}”`,
-		question === "" ? "" : `↳ Question: ${oneLine(question)}`,
-		attached === null ? "" : `↳ Canvas \`${attached}\`, not saved here`,
-		body.replaceAll("\r\n", "\n").split("\n").map(escaped).join("\n"),
-	).trimEnd();
-}
-
-const pointer = ({ comment, summary }: ArchivedComment, size: number) => {
-	const text = summary?.text ? `: ${oneLine(summary.text)}` : ".";
-	return `→ Side thread \`${comment}\`, ${counted(size)}, ${statusOf(summary)}${text}`;
+export type Listed = {
+	readonly folder: string;
+	readonly name: string /** Unknown when a file is broken. */;
+	readonly open: readonly string[] | undefined;
 };
 
-const quoted = (summary: Summary) => (summary?.text ? `> ${SUMMARY}${summary.text.replaceAll("\n", "\n> ")}` : "");
-const statusOf = (summary: Summary) => (summary === null ? "open" : "resolved");
-const counted = (count: number) => `${count} ${count === 1 ? "comment" : "comments"}`;
+/** What the list of all discussions says of one, from its `files`. */
+export function listed(folder: string, files: readonly ArchiveFile[]): Listed {
+	const { name, threads } = archiveOf(files);
+	return { folder, name, open: threads.filter((thread) => !isResolved(thread)).map(titleIn) };
+}
+
+export function listOfAll(discussions: readonly Listed[]): string {
+	return paragraphs(
+		GENERATED,
+		"# Discussions",
+		"Each discussion's README lists its decisions and open questions.",
+		discussions
+			.map(({ folder, name, open }) =>
+				[
+					`- [${linkText(oneLine(name))}](<${folder}/${INDEX}>) · ${open === undefined ? "can't be read" : counted(open.length, "open question")}`,
+					...(open ?? []).map((title) => `  - ${title}`),
+				].join("\n"),
+			)
+			.join("\n"),
+	);
+}
+
+const linkText = (text: string) => text.replace(/[[\]\\]/g, "\\$&");
+const counted = (count: number, what: string) => `${count} ${what}${count === 1 ? "" : "s"}`;
 const paragraphs = (...parts: readonly string[]) => `${parts.filter((part) => part !== "").join("\n\n")}\n`;
 const cut = (text: string) => {
 	const line = oneLine(text);
 	return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX)}…` : line;
 };
-const titleOf = ({ on }: ArchivedThread) => (on.diagram ? "The diagram" : cut(on.quote));
+const titleIn = ({ on }: ArchivedThread) => (on.diagram ? "The diagram" : cut(on.quote));
 const nameOf = ({ kind, name }: Author) => (kind === "agent" ? AGENT : oneLine(name));
-const authorOf = (name: string): Author =>
-	name === AGENT ? { kind: "agent", name: "", imported: true } : { kind: "person", name, imported: true };
-const stamp = (at: number) => `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-const escaped = (line: string) => (LOOKALIKE.test(line) ? `\\${line}` : line);
-const unescaped = (line: string) => (line.startsWith("\\") && LOOKALIKE.test(line) ? line.slice(1) : line);
-
-type Fields = Readonly<Record<string, string | number | boolean>>;
-
-/** A YAML header, its texts in JSON's quotes, which YAML reads the same. */
-function header(fields: Fields): string {
-	return `---\n${Object.entries(fields)
-		.map(([key, value]) => `${key}: ${JSON.stringify(value)}\n`)
-		.join("")}---\n`;
-}
-
-function fieldsOf(content: string): { readonly fields: Readonly<Record<string, string>>; readonly rest: string } {
-	const [all, lines = ""] = content.match(/^---\n([\s\S]*?\n)---\n/) ?? [""];
-	const fields = lines.split("\n").flatMap((line) => {
-		const [, key, value] = line.match(/^(\w+): *(.*?) *$/) ?? [];
-		return key === undefined || value === undefined ? [] : [[key, plain(value)] as const];
-	});
-	return { fields: Object.fromEntries(fields), rest: content.slice(all.length) };
-}
-
-function plain(value: string): string {
-	if (!value.startsWith('"')) return value;
-	try {
-		return String(JSON.parse(value));
-	} catch {
-		return value;
-	}
-}
+const stamp = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, "Z");
 
 /** What is wrong with a file someone changed by hand. */
 export class ArchiveError extends Error {
@@ -231,121 +293,139 @@ export class ArchiveError extends Error {
 	}
 }
 
+const open = { open: true } as const;
+const Signed = { author: opt(str()), agent: opt(bool()), timestamp: opt(str()) };
+const DiscussionFile = obj(
+	{
+		document: str(),
+		title: str({ min: 1 }),
+		versions: arr(obj({ version: int({ min: 1 }), ...Signed, note: opt(str()) }, open)),
+	},
+	open,
+);
+const EntryFile = obj(
+	{
+		id: str({ min: 1, max: 80 }),
+		type: str(),
+		in: opt(str()),
+		...Signed,
+		reply_to: opt(str()),
+		quote: opt(str()),
+		question: opt(str()),
+		version: opt(int({ min: 1 })),
+		canvas: opt(str()),
+		text: opt(str()),
+		summary: opt(str()),
+	},
+	open,
+);
+const ThreadFile = obj(
+	{
+		thread: str({ min: 1, max: 80 }),
+		selected_text: str(),
+		diagram: opt(bool()),
+		position: opt(str()),
+		started_in: int({ min: 1 }),
+		log: arr(EntryFile),
+	},
+	open,
+);
+
 export function archiveOf(files: readonly ArchiveFile[]): Archive {
 	const contents = new Map(files.map(({ path, content }) => [path, content.replaceAll("\r\n", "\n")]));
 	const read = (path: string) => {
 		const content = contents.get(path);
 		if (content === undefined) throw new ArchiveError(path, "is missing");
-		return fieldsOf(content);
+		return content;
 	};
-	const { marginalia, document: name } = read("README.md").fields;
-	if (marginalia !== String(FORMAT) || !name)
-		throw new ArchiveError("README.md", `needs a header with \`marginalia: ${FORMAT}\` and \`document\``);
-
-	const latest = numberIn(read("document.md").fields, "version", "document.md");
-	const versions = Array.from({ length: latest }, (_, i) => {
-		const path = i + 1 === latest ? "document.md" : `versions/${i + 1}.md`;
-		const { fields, rest } = read(path);
-		if (fields.version !== String(i + 1)) throw new ArchiveError(path, `isn't version ${i + 1}`);
-		const [day, time] = (fields.date ?? "").split(" ");
-		return {
-			version: i + 1,
-			author: authorOf(fields.by ?? AGENT),
-			note: fields.note ?? "",
-			at: timeOf(day, time, path),
-			markdown: rest.replace(/^\n/, "").replace(/\n$/, ""),
-		};
+	const { document, title, versions: rows } = parsed(DISCUSSION, read(DISCUSSION), DiscussionFile);
+	if (rows.length === 0) throw new ArchiveError(DISCUSSION, "has no versions");
+	const versions = rows.map(({ version, note = "", ...by }, i) => {
+		if (version !== i + 1) throw new ArchiveError(DISCUSSION, `its versions aren't 1 to ${rows.length} in order`);
+		const { author, at } = signature(DISCUSSION, `version ${version}`, by);
+		const markdown = read(pathOfVersion(version, rows.length)).replace(/\n$/, "");
+		return { version, author, note, at, markdown };
 	});
 	const texts = versions.map(({ markdown }) => documentText(markdown));
 	const threads = [...contents].flatMap(([path, content]) =>
 		threadIdOf(path) === undefined ? [] : [threadOf(path, content, texts)],
 	);
-	const ids = threads.flatMap(({ thread, comments }) => [thread, ...comments.map(({ comment }) => comment)]);
+	const ids = threads.flatMap(({ thread, log }) => [thread, ...log.map(({ id }) => id)]);
 	const twice = ids.find((id, i) => ids.indexOf(id) !== i);
 	if (twice !== undefined) throw new ArchiveError("threads", `the id ${twice} is there twice`);
-	return { name, versions, threads };
+	return { document, name: title, versions, threads };
 }
 
 function threadOf(path: string, content: string, texts: readonly DocumentText[]): ArchivedThread {
-	const { fields, rest } = fieldsOf(content);
-	const { thread, on: quote = "" } = fields;
-	if (!thread) throw new ArchiveError(path, "needs a `thread` id in its header");
-	const version = numberIn(fields, "started_in", path);
+	const file = parsed(path, content, ThreadFile);
+	const { thread, selected_text: quote, started_in: version, diagram = false } = file;
 	const text = texts[version - 1]?.text;
 	if (text === undefined) throw new ArchiveError(path, `starts in version ${version}, which isn't there`);
-	const range = placeOf(text, quote, Number.parseInt(fields.position ?? "0", 10));
+	const range = placeOf(text, quote, Number.parseInt(file.position ?? "0", 10));
 	if (range === undefined) throw new ArchiveError(path, `its words aren't in version ${version}: ${cut(quote)}`);
 
-	const summaries = new Map<string, Summary>([[thread, fields.status === "resolved" ? NO_SUMMARY : null]]);
-	const comments: { row: ArchivedComment; body: string[] }[] = [];
-	let level = thread;
-	let isInside = false;
-	for (const line of rest.split("\n")) {
-		const side = line.match(SIDE);
-		if (side !== null) {
-			level = side[1]!;
-			isInside = false;
-			summaries.set(level, side[2] === "resolved" ? NO_SUMMARY : null);
-			continue;
+	const levels = new Map<string, string>([[thread, thread]]);
+	const log = file.log.map((entry): ArchivedEntry => {
+		const { id, type, in: level = thread, text: body = "", summary = "", reply_to: replyTo = null, ...row } = entry;
+		if (!levels.has(level)) throw new ArchiveError(path, `${id} is in ${level}, which no comment before it has`);
+		if (type !== "comment") {
+			if (type !== "resolve" && type !== "summary" && type !== "reopen")
+				throw new ArchiveError(path, `${id} has an unknown type: ${type}`);
+			const isSigned = row.author !== undefined || row.timestamp !== undefined;
+			return { type, id, level, summary, ...(isSigned ? signature(path, id, row) : {}) };
 		}
-		const start = line.match(COMMENT);
-		if (start !== null) {
-			const [, by, day, time, comment] = start;
-			const posted = by!.startsWith(`${AGENT}, posted by `) ? by!.slice(`${AGENT}, posted by `.length) : by!;
-			const row = { comment: comment!, level, replyTo: null, author: authorOf(posted), quote: "", question: "" };
-			comments.push({
-				row: { ...row, body: "", attached: null, summary: null, at: timeOf(day, time, path) },
-				body: [],
-			});
-			isInside = true;
-			continue;
-		}
-		const last = comments.at(-1);
-		if (!isInside || last === undefined) {
-			const now = summaries.get(level);
-			if (line.startsWith(">") && now) {
-				const words = line.replace(/^> ?/, "");
-				const said = now.text === "" ? words.replace(SUMMARY, "") : `${now.text}\n${words}`;
-				summaries.set(level, { text: said, waiting: false });
-			}
-			continue;
-		}
-		if (POINTER.test(line)) continue;
-		const detail = last.body.every((each) => each === "") ? line.match(DETAIL) : null;
-		if (detail === null) last.body.push(unescaped(line));
-		else last.row = { ...last.row, ...detailOf(detail[1]!, detail[2]!) };
-	}
-	const known = new Set([thread, ...comments.map(({ row }) => row.comment)]);
-	for (const { row } of comments) {
-		if (!known.has(row.level)) throw new ArchiveError(path, `the comment of side thread ${row.level} is missing`);
-		if (row.replyTo !== null && !known.has(row.replyTo))
-			throw new ArchiveError(path, `${row.comment} replies to ${row.replyTo}, which is missing`);
-	}
-	if (comments.length === 0) throw new ArchiveError(path, "has no comments");
-	return {
-		thread,
-		on: { ...range, version, quote, diagram: fields.diagram === "true" },
-		summary: summaries.get(thread) ?? null,
-		comments: comments.map(({ row, body }) => ({
-			...row,
-			body: body.join("\n").trim(),
-			summary: summaries.get(row.comment) ?? null,
-		})),
-	};
+		if (replyTo !== null && levels.get(replyTo) !== level)
+			throw new ArchiveError(path, `${id} replies to ${replyTo}, which isn't before it on its level`);
+		if (row.version !== undefined && row.version > texts.length)
+			throw new ArchiveError(path, `${id} is on version ${row.version}, which isn't there`);
+		levels.set(id, level);
+		const { quote: words = "", question = "", canvas: attached = null } = row;
+		return {
+			type,
+			id,
+			level,
+			replyTo,
+			...signature(path, id, row),
+			quote: words,
+			question,
+			body,
+			attached,
+			...(row.version === undefined ? {} : { version: row.version }),
+		};
+	});
+	if (!log.some(({ type }) => type === "comment")) throw new ArchiveError(path, "has no comments");
+	return { thread, on: { ...range, version, quote, diagram }, log };
 }
 
-const NO_SUMMARY = { text: "", waiting: false } as const;
-
-function detailOf(kind: string, text: string): Partial<ArchivedComment> {
-	const code = text.match(/`([^`]+)`/)?.[1] ?? null;
-	if (kind === "Reply") return { replyTo: code };
-	if (kind === "On") return { quote: text.slice(1, -1) };
-	if (kind === "Canvas") return { attached: code };
-	if (kind === "Question") return { question: text };
-	return {};
+function parsed<S extends Schema>(path: string, content: string, schema: S): Static<S> {
+	let value: unknown;
+	try {
+		value = parse(content);
+	} catch (error) {
+		throw new ArchiveError(path, `isn't YAML: ${error instanceof Error ? error.message : error}`);
+	}
+	const problem = checkValue(schema, value);
+	if (problem !== undefined) throw new ArchiveError(path, `doesn't fit the format at ${problem}`);
+	return value as Static<S>;
 }
 
-/** The words of `quote`, the ones closest to `near`: a header's position is off once someone edits the text by hand. */
+type Signature = {
+	readonly author?: string | undefined;
+	readonly agent?: boolean | undefined;
+	readonly timestamp?: string | undefined;
+};
+
+function signature(path: string, what: string, { author, agent, timestamp }: Signature) {
+	const at = Date.parse(timestamp ?? "");
+	if (Number.isNaN(at)) throw new ArchiveError(path, `${what} has no such time: ${timestamp ?? "none"}`);
+	if (!agent && !author) throw new ArchiveError(path, `${what} has no author`);
+	const by: Author = agent
+		? { kind: "agent", name: "", imported: true }
+		: { kind: "person", name: author!, imported: true };
+	return { author: by, at: at as EpochMs };
+}
+
+/** The words of `quote`, the ones closest to `near`: a file's position is off once someone edits the text by hand. */
 function placeOf(text: string, quote: string, near: number): Range | undefined {
 	const words = quote.split(" ").map((word) => word.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&"));
 	if (quote.trim() === "") return undefined;
@@ -354,16 +434,4 @@ function placeOf(text: string, quote: string, near: number): Range | undefined {
 		end: index + all.length,
 	}));
 	return found.sort((a, b) => Math.abs(a.start - near) - Math.abs(b.start - near))[0];
-}
-
-function numberIn(fields: Readonly<Record<string, string>>, key: string, path: string): number {
-	const value = Number(fields[key]);
-	if (!Number.isInteger(value) || value < 1) throw new ArchiveError(path, `needs \`${key}\` in its header`);
-	return value;
-}
-
-function timeOf(day: string | undefined, time: string | undefined, path: string): EpochMs {
-	const at = Date.parse(`${day}T${time}Z`);
-	if (Number.isNaN(at)) throw new ArchiveError(path, `has no such date: ${day} ${time}`);
-	return at as EpochMs;
 }

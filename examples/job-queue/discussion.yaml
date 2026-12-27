@@ -1,0 +1,14 @@
+document: 8d41f0c2b97e
+title: Durable job queue
+versions:
+  - version: 1
+    author: Ana
+    timestamp: 2026-12-14T09:12:00Z
+  - version: 2
+    author: Ana
+    timestamp: 2026-12-14T14:39:00Z
+    note: Retries with a growing delay
+  - version: 3
+    author: Ana
+    timestamp: 2026-12-14T14:44:00Z
+    note: How often jobs get lost

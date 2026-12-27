@@ -92,13 +92,13 @@ versions before its removal it still shows in its place.
 
 The line near changed words then remains only for a thread that was kept although its words are gone.
 
-## The copy in a repository (Planned)
+## The copy in a repository (Built)
 
 The copy goes one way, from Pi Roam to the repository. Nothing is merged back, so there are no conflicts to solve. An import
 makes a new document from a copy, to restore or to look at a discussion.
 
-Today the agent can export and import a folder of Markdown files (Built, not released). The format below replaces the Markdown
-thread files before 0.3.0 is released. An import then reads only the new format, not folders exported in the old one.
+The agent can also write the same files once, and makes the document of an import. Small fixes, removed threads and their
+entries come with step 6.
 
 ### Files
 
@@ -173,8 +173,8 @@ log:
 - `selected_text`, `author`, `timestamp` and `text` are named as in [Sidemark](https://sidemark.org/specification.html). The
   format isn't Sidemark's: that has no side threads with a summary of their own.
 
-Marginalia records these entries, and the version of each comment (Built). Threads resolved before it did, or imported from
-Markdown, have a `resolve` entry without an author or a time.
+Marginalia records these entries, and the version of each comment (Built). Threads resolved before it did
+have a `resolve` entry without an author or a time.
 
 These fields are there only when they apply:
 
@@ -194,13 +194,16 @@ Marginalia shows a comment's version, as in "Maya, on version 3", only when it i
 Drawings on canvases and the agent's private answers are not in the files. An import leaves a note where a canvas was.
 Apart from canvases, exporting an imported discussion gives the same thread files again.
 
-### Syncing (To try)
+### Syncing (Built)
 
 - An Admin chooses the repository, and a folder or a branch.
 - After a change, Marginalia waits for about 10 quiet minutes, then writes the files. **Sync now** writes them at once. With
-  no change it writes nothing.
+  no change it writes nothing. A machine that is off, or a push that fails, is tried again ten minutes later.
 - The document shows one line: "Synced to docs/discussions/job-queue, 5 minutes ago" or "4 changes not synced yet".
-- If a synced file was edited by hand, Marginalia stops and says so instead of writing over it.
+- If a synced file was edited by hand, Marginalia stops and says so instead of writing over it. An Editor can then choose
+  to write over it.
+- It never writes into a folder that holds something else, nor to a branch that a working copy has checked out. The commit would
+  leave that copy behind its branch.
 
 | | A folder (default) | A branch of its own |
 |---|---|---|
@@ -212,7 +215,7 @@ Apart from canvases, exporting an imported discussion gives the same thread file
 Until it is pushed, the copy is only on that machine.
 
 **The repository has its own readers.** Anyone who can open it reads the whole discussion, whatever their role in Pi Roam. The
-setting says so, and says it louder for a public repository.
+setting says so, and that in a public repository this is everyone. It doesn't find out whether a repository is public.
 
 ## Who may do what
 
@@ -222,8 +225,8 @@ The roles are Pi Roam's, given in **Share** to a person, a group or through an i
 |---|---|---|
 | Viewer | read the text, threads, summaries and old versions | read removed threads |
 | Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases | |
-| Editor | change the text, add canvases | drafts, pending fixes, publishing, removing threads and putting them back, **Sync now** |
-| Admin | share the document | choose where it syncs, turn on pushing |
+| Editor | change the text, add canvases, **Sync now** | drafts, pending fixes, publishing, removing threads and putting them back |
+| Admin | share the document, choose where it syncs, turn on pushing | |
 
 The agent comments, resolves and changes the text only when a person asks. The same will hold for publishing and removing.
 
@@ -269,7 +272,8 @@ with that warning beside them.
 
 ## What to try first
 
-1. A plugin's server writes files on a machine without the agent (`reachMachine`).
+1. A plugin's server writes files on a machine without the agent (`reachMachine`). It works, also for `git`: `test/sync.test.ts`
+   does both on a real server.
 2. A gate pauses a tool call until a person answers in the Inbox. Pi Roam's `rc-approvals` recipe does this for bash.
 3. The gate covers every tool, also calls inside a script.
 4. A request goes only to the people with "Approves commands", through a group too: the server finds them with `RolePersons`
@@ -284,9 +288,9 @@ If 2, 3, 4 or 5 doesn't work, asking stays limited to people who may send in the
 1. Record who resolved or reopened a thread, and when, and which version a comment's author was reading. Neither can be filled
    in afterwards. (Built)
 2. The YAML files and both `README.md` files, with **Sync now** to a folder. They replace the Markdown export and its example,
-   and 0.3.0 can be released after this.
-3. Syncing by itself.
-4. Syncing to a branch, with pushing.
+   and 0.3.0 can be released after this. (Built)
+3. Syncing by itself. (Built)
+4. Syncing to a branch, with pushing. (Built)
 5. Asking the agent with approval, and the three permissions.
 6. Drafts, pending fixes, publishing, the review and removed threads.
 

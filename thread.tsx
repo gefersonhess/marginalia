@@ -3,7 +3,6 @@ import { Button, CopyButton, IconButton } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { AddIcon, CloseIcon, ExpandMoreIcon, HostedView, useLinks } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useMemo, useState } from "react";
-import { shortId } from "./archive.ts";
 import { AskBox } from "./ask.tsx";
 import { Composer } from "./composer.tsx";
 import type { Comment } from "./contract.ts";
@@ -11,7 +10,7 @@ import type { Note } from "./layout.ts";
 import styles from "./marginalia.module.css";
 import { type Page, usePage } from "./page.ts";
 import { SummaryBox } from "./summary.tsx";
-import { blockAt, oneLine } from "./text.ts";
+import { blockAt, oneLine, shortId } from "./text.ts";
 
 const LONG = 10;
 const FENCE = /```mermaid\s*\n[\s\S]*?(?:```|$)/g;

@@ -187,16 +187,17 @@ describe("a thread", () => {
 describe("an imported discussion", () => {
 	it("shows its people as imported, and copies a thread's id as the files have it", async () => {
 		const files = [
-			{ path: "README.md", content: '---\nmarginalia: 1\ndocument: "Queue"\n---\n' },
 			{
-				path: "document.md",
-				content: `---\nversion: 1\nby: "Maya"\ndate: "2026-12-25 10:00 UTC"\n---\n\n${TEXT}\n`,
-			},
-			{
-				path: "threads/five-times-ab12.md",
+				path: "discussion.yaml",
 				content:
-					'---\nthread: "ab12"\non: "five times"\nstarted_in: 1\nstatus: "open"\n---\n\n' +
-					"### Maya · 2026-12-25 10:02 UTC · `cd34`\n\nWhy five?\n",
+					"document: ef56\ntitle: Queue\nversions:\n  - version: 1\n    author: Maya\n    timestamp: 2026-12-25T10:00:00Z\n",
+			},
+			{ path: "document.md", content: `${TEXT}\n` },
+			{
+				path: "threads/five-times-ab12.yaml",
+				content:
+					"thread: ab12\nselected_text: five times\nstarted_in: 1\nlog:\n  - id: cd34\n    type: comment\n" +
+					"    author: Maya\n    timestamp: 2026-12-25T10:02:00Z\n    text: Why five?\n",
 			},
 		];
 		const page = await componentPage({ viewport: { width: 1300, height: 900, phone: false } });

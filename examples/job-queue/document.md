@@ -1,10 +1,3 @@
----
-version: 3
-by: "Ana"
-date: "2026-12-14 14:44 UTC"
-note: "How often jobs get lost"
----
-
 # Durable job queue
 
 ## Motivation

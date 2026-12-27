@@ -760,3 +760,30 @@
 	flex-basis: 100%;
 	margin: 0;
 }
+
+.sync,
+.field {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.named {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.settings p {
+	margin: 0;
+}
+
+.settings,
+.choices {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-medium);
+}

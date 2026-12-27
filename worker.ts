@@ -25,7 +25,7 @@ import {
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
-import { archiveFrom, archiveOf, filesOf, shortId } from "./archive.ts";
+import { archiveOf } from "./archive.ts";
 import {
 	Comment,
 	CommentBody,
@@ -39,7 +39,7 @@ import {
 	VersionNumber,
 } from "./contract.ts";
 import { readFolder, writeFolder } from "./folder.ts";
-import { documentText } from "./text.ts";
+import { documentText, shortId } from "./text.ts";
 
 const OPEN = agentTool(Workspace.name, "open");
 const DOCUMENT_FROM = `\`document\` from ${agentTool(Workspace.name, "things")} or a make's answer`;
@@ -89,7 +89,7 @@ const INSTRUCTIONS = [
 	"A person's `<marginalia-summary>` names a resolved `level`. Read its comments with threads, then call summarize once: " +
 		"what was decided and why, then anything still open, for someone who reads the document later. At most 45 words " +
 		"of plain sentences, without Markdown.",
-	"A discussion can be kept in a repository as Markdown: export writes it to a folder, import brings such a folder back as " +
+	"A discussion can be kept in a repository: export writes its files to a folder, import brings such a folder back as " +
 		"a new document. Use docs/discussions/<name> unless the person or the repository says otherwise. Export again to " +
 		"the same folder to update it. Commit only when asked. To read a saved discussion, read its README.md, then only the " +
 		"threads you need; import it when people want to see it here.",
@@ -201,32 +201,18 @@ const TOOLS = [
 	defineTool({
 		name: "export",
 		description:
-			`Writes a document (${DOCUMENT_FROM}) with every version, thread and summary as Markdown into \`folder\`: ` +
-			"README.md lists the threads, threads/ holds one file each. Leaves out answers nobody posted, and drawings on " +
+			`Writes a document (${DOCUMENT_FROM}) with every version and thread into \`folder\`: ` +
+			"README.md lists the decisions and open questions, threads/ holds a YAML file each, with who said and resolved what. Leaves out answers nobody posted, and drawings on " +
 			"canvases. Refuses a folder that holds something else. Answers `{ files }`, their paths in the folder.",
 		parameters: obj({ document: DocumentId, folder: Folder }),
 		structuredOutputSchema: obj({ files: arr(str()) }),
 		execute: async ({ document, folder }, api, context) => {
 			const env = machineOf(api);
-			const files = await chord(async (ctx) => {
-				const held = await getThingWith(DocumentKind, document, "read", ctx);
-				const [name, versions, threads, places, comments] = await Promise.all([
-					until(held.name, () => true, ctx),
-					until(held.versions, () => true, ctx),
-					until(held.threads, () => true, ctx),
-					until(held.places, () => true, ctx),
-					until(held.comments, () => true, ctx),
-				]);
-				const texts = await Promise.all(
-					versions.rows.map(async (row) => ({
-						...row,
-						markdown: (await held.source({ version: row.version }, ctx)).markdown,
-					})),
-				);
-				const rows = { threads: threads.rows, places: places.rows, comments: comments.rows };
-				return filesOf(archiveFrom({ name, versions: texts }, rows));
-			}, context);
-			await writeFolder(env, folder, files, context);
+			const files = await chord(
+				async (ctx) => (await getThingWith(DocumentKind, document, "read", ctx)).files({}, ctx),
+				context,
+			);
+			await writeFolder(env, folder, files, undefined, context);
 			return answered({ files: files.map(({ path }) => path) });
 		},
 	}),

@@ -1,4 +1,5 @@
 import {
+	admin,
 	arr,
 	bool,
 	EpochMs,
@@ -18,6 +19,7 @@ import {
 	union,
 	viewer,
 } from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
 
@@ -93,12 +95,38 @@ export const LogEntry = obj({
 	entry: Id,
 	thread: Id,
 	level: LevelId,
-	type: oneOf("resolve", "summary", "reopen"),
+	type: oneOf("resolve", "summary", "reopen", "remove", "restore"),
 	author: Author,
 	summary: str(),
 	at: EpochMs,
 });
 export type LogEntry = Static<typeof LogEntry>;
+
+/** Where a discussion is copied to. `branch`: commits go there and the working copy stays as it is. */
+export const SyncTarget = obj({
+	machine: MachineId,
+	repository: str({ min: 1, max: 4_096 }),
+	folder: str({ min: 1, max: 500 }),
+	branch: union([str({ min: 1, max: 200 }), nul()]),
+	isPushed: bool(),
+});
+export type SyncTarget = Static<typeof SyncTarget>;
+
+/** Why the last sync stopped. `details`: the file it is about, or what git said. */
+export const SyncProblem = obj({
+	why: oneOf("unreachable", "edited", "taken", "checkedOut", "push", "failed"),
+	details: str(),
+});
+export type SyncProblem = Static<typeof SyncProblem>;
+
+export const Sync = obj({
+	to: SyncTarget,
+	/** How much was said or saved since the last sync. */
+	changes: int(),
+	at: union([EpochMs, nul()]),
+	problem: union([SyncProblem, nul()]),
+});
+export type Sync = Static<typeof Sync>;
 
 /** An agent's answer to one person's question, listed only for them until they post it. `body` is null while it is awaited. */
 export const Answer = obj({ answer: Id, question: str(), body: union([str(), nul()]) });
@@ -148,9 +176,16 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		comments: listOf(Comment),
 		log: listOf(LogEntry),
 		answers: listOf(Answer),
+		sync: union([Sync, nul()]),
 	},
 	methods: {
 		source: method(obj({ version: opt(VersionNumber) }), obj({ version: VersionNumber, markdown: str() })),
+		/** The discussion as files for a repository. */
+		files: method(obj({}), Files),
+		/** `null` stops the syncing and leaves the files. */
+		syncTo: method(obj({ target: union([SyncTarget, nul()]) }), nul()),
+		/** `overwrite`: also over files that someone edited by hand. */
+		syncNow: method(obj({ overwrite: opt(bool()) }), nul()),
 		startThread: method(NewThread, obj({ thread: Id, comment: Id })),
 		reply: method(NewComment, obj({ comment: Id })),
 		resolve: method(obj({ level: LevelId, summary: opt(CommentBody) }), nul()),
@@ -169,7 +204,7 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["versions", "threads", "places", "comments", "log", "source"],
+			gives: ["versions", "threads", "places", "comments", "log", "sync", "source", "files"],
 			atLeast: viewer,
 		},
 		comment: {
@@ -183,7 +218,8 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 			gives: ["read", "answers", "ask", "discard", "callAgent", "requestSummary"],
 			atLeast: participant,
 		},
-		write: { label: messages.message("tickWrite"), gives: ["read", "save"], atLeast: editor },
+		write: { label: messages.message("tickWrite"), gives: ["read", "save", "syncNow"], atLeast: editor },
+		manage: { label: messages.message("tickManage"), for: "people", gives: ["read", "syncTo"], atLeast: admin },
 		assist: {
 			label: messages.message("tickAssist"),
 			for: "agents",
