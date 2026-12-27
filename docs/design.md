@@ -112,6 +112,7 @@ A thread is a log: each thing that happens is an entry with its own ID, and entr
 ```yaml
 thread: eab87a929d92
 selected_text: retry three times
+position: 25-42
 started_in: 1
 status: open
 log:
@@ -126,6 +127,15 @@ log:
     author: Omar
     timestamp: 2026-12-14T09:20:00Z
     text: How long was the last outage?
+  - id: 7be2904fd13a
+    type: comment
+    in: 1f0c5a7be913
+    reply_to: c4d81e6620fa
+    quote: the last outage
+    author: Maya
+    timestamp: 2026-12-14T09:31:00Z
+    question: How long was the email outage in November?
+    text: Two hours, says the incident report.
   - id: 90ab37d5e2c8
     type: resolve
     in: 1f0c5a7be913
@@ -136,8 +146,11 @@ log:
 
 - `in` names the comment whose side thread the entry is in. Without it, the entry is in the main thread. The log stays one
   flat list however deep the side threads go.
-- The types are `comment`, `resolve` and `reopen`, and later `remove` and `restore`. A reply that
-  reopens a thread adds a `reopen` before it.
+- `position` is where the selected words start and end in the text of version `started_in`, counted as people read it,
+  without Markdown marks. When the words occur more than once, an import takes the ones closest to it.
+- The types are `comment`, `resolve`, `summary` and `reopen`, and later `remove` and `restore`. A `summary` is one written
+  after the thread was resolved, such as the agent's; the newest one counts. A reply adds a `reopen` before it for every
+  resolved level it reopens: its own and those above.
 - `status` is worked out from the log, so that a reader needn't. An import ignores it.
 - `selected_text`, `author`, `timestamp` and `text` are named as in [Sidemark](https://sidemark.org/specification.html). The
   format isn't Sidemark's: that has no side threads with a summary of their own.
@@ -145,7 +158,19 @@ log:
 Marginalia keeps only the newest summary of a thread today, not who resolved or reopened it and when. It has to record that
 first. Threads resolved before then have a `resolve` entry without an author or a time.
 
-Drawings on canvases and the agent's private answers are not in the files.
+These fields are there only when they apply:
+
+| Field | On | Says |
+|---|---|---|
+| `diagram: true` | the thread | it is on a whole diagram, whose source is the `selected_text` |
+| `reply_to` | a comment | the comment it answers, on the same level |
+| `quote` | a comment | the words it picks out of the comment it answers, or of the one whose side thread it is in |
+| `question` | a comment | the `text` is the agent's answer to this question, and `author` is who posted it |
+| `agent: true` | any entry | the agent wrote it itself. A person may be called "Agent" too |
+| `canvas` | a comment | the ID of the canvas shown in it |
+
+Drawings on canvases and the agent's private answers are not in the files. An import leaves a note where a canvas was.
+Apart from canvases, exporting an imported discussion gives the same thread files again.
 
 ### Syncing (To try)
 
