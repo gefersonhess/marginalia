@@ -39,13 +39,15 @@ import {
 	VersionNumber,
 } from "./contract.ts";
 import { readFolder, writeFolder } from "./folder.ts";
+import { serveApart } from "./gate.ts";
 import { documentText, shortId } from "./text.ts";
 
 const OPEN = agentTool(Workspace.name, "open");
 const DOCUMENT_FROM = `\`document\` from ${agentTool(Workspace.name, "things")} or a make's answer`;
 const LEVEL_FROM = `\`level\`: a thread's or a comment's id from ${agentTool(DocumentKind.name, "threads")}`;
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
+	serveApart(host);
 	thingTools(self, DocumentKind, {
 		description:
 			"Discussion documents: versioned Markdown that several people discuss in threads beside the text (a proposal, " +

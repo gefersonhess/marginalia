@@ -266,7 +266,7 @@ function Level({ level, label }: { readonly level: string; readonly label: strin
 
 /** Where a level goes on: what is being written or asked there, or the way to start. */
 function LevelEnd({ level, label }: { readonly level: string; readonly label: string }) {
-	const { t, doc, view, set, comment, consult, nameOf } = usePage();
+	const { t, doc, view, set, comment, consult, waits, nameOf } = usePage();
 	const { writing, asking } = view;
 	const last = doc.inside(level).at(-1);
 	if (asking?.about === "level" && asking.level === level) return <AskBox asking={asking} />;
@@ -288,7 +288,9 @@ function LevelEnd({ level, label }: { readonly level: string; readonly label: st
 	if (comment === undefined) return null;
 	return (
 		<>
-			{last?.asked && <p className={styles.hint}>{t("agentReplying")}</p>}
+			{last?.asked && (
+				<p className={styles.hint}>{t(waits.has(last.comment) ? "waitsForApproval" : "agentReplying")}</p>
+			)}
 			<div className={styles.end}>
 				<button onClick={() => set({ writing: { level }, asking: null, starting: null })} type="button">
 					{label}

@@ -24,8 +24,19 @@ To discuss with others, use Pi Roam's **Share** on the session and send an invit
 | Editor | also save new versions, add canvases, and press **Sync now** |
 | Admin | also choose the repository a discussion is synced to |
 
-Share the session, not only the document: canvases live in the session, and the agent answers only people who may send to
-it.
+Share the session with people who may use its agent freely and draw on its canvases. Share only the document with everyone
+else: they discuss it and ask the agent too, but it needs an approval before it does more than read the document and answer.
+The request goes to the Inbox of the people who approve commands, with the question and the exact command.
+
+Under **More roles** in the document's **Share**, an Admin can also give:
+
+| Permission | Means |
+| --- | --- |
+| Agent may read the project for them | answers that read the project's files need no approval |
+| Agent may run commands for them | answers that run anything need no approval |
+| Approves commands | gets the requests. They need to be a Participant in the session too |
+
+The last two are close to a terminal on your machine. Admins have all three.
 
 ## What it does
 
@@ -34,8 +45,9 @@ it.
 - **Resolve.** Any level can be resolved, and the agent summarizes it. A resolved main thread shows its summary in the
   text; a resolved side thread shows it in place. Both open to the original comments, and a new reply reopens them.
 - **The agent.** Tick "The agent replies here" on a comment, and it answers in the thread for everyone. **Ask agent**
-  shows the answer to you first; you can post it. Both go through the session's agent, so they also show in the session's
-  chat, use its model, and only work for documents that live in a session.
+  shows the answer to you first; you can post it. Both go through the session's agent and use its model, and only work for
+  documents that live in a session. They show in the session's chat, or for someone who can't write there, in a
+  conversation of their own beside it.
 - **Canvas.** Add a canvas to a comment, and everyone draws on it in the thread. The agent can make and draw on one too.
 - **Diagrams.** Mermaid works in the document and in comments.
 - **Versions.** Every save is a version. A thread stays with its words while most of them survive ("Text edited" shows

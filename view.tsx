@@ -41,7 +41,7 @@ import { type Block, type DocumentText, documentText } from "./text.ts";
 import { ClosedCard, changesOf, day, OpenCard } from "./thread.tsx";
 import { VersionMenu } from "./version-menu.tsx";
 
-export const DOCUMENT_READ = ["versions", "threads", "places", "comments", "sync"] as const;
+export const DOCUMENT_READ = ["versions", "threads", "places", "comments", "sync", "waits"] as const;
 
 const MAKES = ["makes"] as const;
 const NONE: ReadonlySet<string> = new Set();
@@ -55,6 +55,7 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 	const { versions, threads, places, comments } = held.data;
 	const { comment, consult, write, read } = held.can;
 	const answers = useAnswers(held);
+	const waits = useMemo(() => new Set(held.data.waits.rows.map(({ subject }) => subject)), [held.data.waits]);
 	const action = useAction(held);
 	const place = useWorkspace(workspace, MAKES);
 	const root = useRef<HTMLDivElement>(null);
@@ -115,6 +116,7 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 		comment,
 		consult,
 		mayDraw: place.kind === "ready" && mayMake(place.held.data.makes, BoardKind),
+		waits,
 		isPending: action.pending,
 		set,
 		textOf: (number) => texts[number],

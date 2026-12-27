@@ -17,19 +17,22 @@ import {
 	People,
 	PersonsRemoved,
 	ServerRuntime,
+	serveRequestTypes,
 	Things,
 	thingServer,
 	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
-import { type Author, DocumentKind, type SyncTarget } from "./contract.ts";
+import { type Author, DocumentKind, type SyncTarget, ToolApproval } from "./contract.ts";
+import { approversOf, isApproved, leaveOf } from "./leave.ts";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
 import { request } from "./sends.ts";
 import { DiscussionStore, serveStore } from "./store.ts";
 import { Syncer, serveSyncer } from "./sync.ts";
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	serveRequestTypes(self, [ToolApproval]);
 	serveStore(host);
 	serveSyncer(host);
 	thingServer(host, DocumentKind, {
@@ -62,6 +65,7 @@ export default defineFacet((host) => {
 				places: () => self.list("places", [[store.places.ofDocument, { document }]]).value,
 				comments: () => self.list("comments", [[store.comments.ofDocument, { document }]]).value,
 				log: () => self.list("log", [[store.log.ofDocument, { document }]]).value,
+				waits: () => self.list("waits", [[store.waits.ofDocument, { document }]]).value,
 				answers: () =>
 					self.list("answers", [[store.answers.ofPerson, { document, person: ownerOf(caller) }]]).value,
 				files: async (_args, ctx) => {
@@ -112,6 +116,12 @@ export default defineFacet((host) => {
 				fillAnswer: (args, ctx) => store.fillAnswer({ document, ...args }, ctx),
 				fillSummary: ({ level, summary }, ctx) =>
 					store.fillSummary({ document, author: by(ctx).author, level, text: summary }, ctx),
+				leaveOf: async ({ person }, ctx) => ({
+					leave: await leaveOf(person, { workspace, document }, ctx),
+					approvers: await approversOf({ workspace, document }, ctx),
+				}),
+				isApproved: ({ request }, ctx) => isApproved(request, { workspace, document }, ctx),
+				setWaiting: (wait, ctx) => store.setWaiting({ document, ...wait }, ctx),
 			};
 		},
 		making: async ({ thing: document, input, by: maker }, ctx) => {

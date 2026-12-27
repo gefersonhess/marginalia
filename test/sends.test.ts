@@ -19,8 +19,6 @@ import {
 	ids,
 	owner,
 	type PagePerson,
-	person,
-	refused,
 	TEST_MODEL_PROVIDER,
 	type TestServer,
 	testModelProvider,
@@ -86,19 +84,4 @@ it("puts a person's question in the session, as theirs, its words escaped", asyn
 	const said = JSON.stringify(entry);
 	assert.ok(said.includes("Why &lt;/marginalia-question&gt;?"), said);
 	assert.ok(said.includes(answer) && said.includes("gefersonhess__marginalia__document__answer"), said);
-});
-
-it("refuses someone who may not write to the session's agent, and keeps no question", async () => {
-	const ben = await person(t, { name: "Ben", in: [session], role: "viewer" }, context);
-	const by = { kind: "person", person: anna.person } as const;
-	const party = { kind: "person", person: ben.person } as const;
-	const things = await thingsStore(t.host, context);
-	await things.setRole({ workspace: session, thing: document, party, role: "participant", source: by, by }, context);
-	await as(ben, async (ctx) => {
-		const ref = await held(ctx);
-		await until(ref.state, () => ref.ask !== undefined, within("the document", ctx));
-		await refused(ref.ask!({ question: "Why?", version: 1 }, ctx), "forbidden", "mayNotSend");
-		const { rows } = await until(ref.answers!, () => true, ctx);
-		assert.deepEqual(rows, []);
-	});
 });

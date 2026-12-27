@@ -8,7 +8,7 @@ type Props = { readonly level: string; readonly title: string; readonly children
 
 /** What a resolved level came to. `children`: how to open what it sums up. */
 export function SummaryBox({ level, title, children }: Props) {
-	const { t, doc, view, set, comment, consult, run } = usePage();
+	const { t, doc, view, set, comment, consult, waits, run } = usePage();
 	const summary = doc.summary(level);
 	if (summary === null) return null;
 	const { text, waiting } = summary;
@@ -25,7 +25,11 @@ export function SummaryBox({ level, title, children }: Props) {
 				<SummaryField level={level} text={text} />
 			) : (
 				<p className={styles.said}>
-					{waiting ? t("summarizing", t("comments", doc.count(level))) : text || t("noSummary")}
+					{waits.has(level)
+						? t("waitsForApproval")
+						: waiting
+							? t("summarizing", t("comments", doc.count(level)))
+							: text || t("noSummary")}
 				</p>
 			)}
 			<div className={styles.acts}>

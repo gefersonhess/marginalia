@@ -12,7 +12,9 @@ import {
 	obj,
 	oneOf,
 	opt,
+	PersonId,
 	participant,
+	type RequestId,
 	type Static,
 	str,
 	ThingId,
@@ -132,6 +134,17 @@ export type Sync = Static<typeof Sync>;
 export const Answer = obj({ answer: Id, question: str(), body: union([str(), nul()]) });
 export type Answer = Static<typeof Answer>;
 
+/** A comment, answer or level whose agent stopped until someone approves what it wants to do. */
+export const Wait = obj({ subject: Id });
+
+/** What the agent may do for one person without asking: `run` any tool, `read` the project's files, or only answer. */
+export const Leave = oneOf("answer", "read", "run");
+export type Leave = Static<typeof Leave>;
+
+export const ProjectReader = marginaliaPlugin.role("project-reader", { label: messages.message("roleReads") });
+export const CommandRunner = marginaliaPlugin.role("command-runner", { label: messages.message("roleRuns") });
+export const Approver = marginaliaPlugin.role("approver", { label: messages.message("roleApproves") });
+
 /** What a comment says: words, a thing it shows, or one of the caller's answers. */
 const Said = { body: opt(CommentBody), attached: opt(ThingId), answer: opt(Id) };
 
@@ -164,8 +177,24 @@ export const RequestEntry = marginaliaPlugin.entry<RequestData>("request");
 
 export const DocumentView = marginaliaPlugin.view("document");
 
+/** May the agent run `call` to answer `question`? It goes to the people who approve commands, by name. */
+export const ToolApproval = marginaliaPlugin.request("tool", {
+	version: 1,
+	input: obj({ document: str(), person: str(), question: str(), call: str() }),
+	answer: obj({ allow: bool() }),
+	answeredBy: { atLeast: participant },
+	raisedBy: "agents",
+	workerRaise: true,
+	notice: false,
+	lasts: 24 * 60 * 60_000,
+	title: messages.message("approvalTitle"),
+	describe: ({ document, person, question, call }) =>
+		`Run: ${call}\n\nFor ${person}, who asked in "${document}": ${question}`,
+	waiting: "Waiting for someone to approve this",
+});
+
 export const DocumentKind = marginaliaPlugin.thing("document", {
-	version: 2,
+	version: 3,
 	make: { atLeast: editor },
 	/** `files`: a discussion saved in a repository, instead of a first text. */
 	input: obj({ markdown: opt(Markdown), files: opt(Files) }),
@@ -177,6 +206,7 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		log: listOf(LogEntry),
 		answers: listOf(Answer),
 		sync: union([Sync, nul()]),
+		waits: listOf(Wait),
 	},
 	methods: {
 		source: method(obj({ version: opt(VersionNumber) }), obj({ version: VersionNumber, markdown: str() })),
@@ -200,11 +230,16 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		fillAnswer: method(obj({ answer: Id, body: CommentBody }), nul()),
 		/** Writes a summary someone waits for. Refused once the level was reopened. */
 		fillSummary: method(obj({ level: LevelId, summary: CommentBody }), nul()),
+		/** `approvers`: who can approve the rest now. */
+		leaveOf: method(obj({ person: PersonId }), obj({ leave: Leave, approvers: arr(PersonId) })),
+		/** Whether someone who approves commands now said yes. */
+		isApproved: method(obj({ request: str<RequestId>() }), bool()),
+		setWaiting: method(obj({ subject: Id, isWaiting: bool() }), nul()),
 	},
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["versions", "threads", "places", "comments", "log", "sync", "source", "files"],
+			gives: ["versions", "threads", "places", "comments", "log", "sync", "waits", "source", "files"],
 			atLeast: viewer,
 		},
 		comment: {
@@ -223,9 +258,12 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		assist: {
 			label: messages.message("tickAssist"),
 			for: "agents",
-			gives: ["read", "fillAnswer", "fillSummary"],
+			gives: ["read", "fillAnswer", "fillSummary", "leaveOf", "isApproved", "setWaiting"],
 			atLeast: participant,
 		},
+		project: { label: messages.message("roleReads"), for: "people", atLeast: [admin, ProjectReader] },
+		commands: { label: messages.message("roleRuns"), for: "people", atLeast: [admin, CommandRunner] },
+		approve: { label: messages.message("roleApproves"), for: "people", atLeast: [admin, Approver] },
 	},
 });
 

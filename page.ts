@@ -49,6 +49,8 @@ export type Page = {
 	readonly comment: Access<typeof DocumentKind.contract, "comment"> | undefined;
 	readonly consult: Access<typeof DocumentKind.contract, "consult"> | undefined;
 	readonly mayDraw: boolean;
+	/** The comments, answers and levels whose agent waits for an approval. */
+	readonly waits: ReadonlySet<string>;
 	readonly isPending: boolean;
 	set(patch: Partial<View>): void;
 	textOf(version: number): DocumentText | undefined;

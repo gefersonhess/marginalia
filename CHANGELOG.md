@@ -6,6 +6,9 @@
   commits on a branch of its own, pushed if you want. An Admin chooses where, in the document's settings. It goes by itself
   after ten quiet minutes, or at once with **Sync now**.
 - The agent exports a discussion to a folder in the same files, and imports it back as a new document.
+- Every Participant of a document can ask the agent, also without a place in its session. The agent then gets approval
+  before it does more than read the document and answer. Three permissions in **Share** say whose questions may read the
+  project or run commands without that, and who approves.
 - Copy thread ID, on an open thread and an open side thread.
 - Marginalia records who resolved or reopened a thread and when, and which version a comment's author was reading. A
   comment made on another version than its thread's says so. The agent's reply tool needs that `version`.

@@ -10,7 +10,7 @@ import { type Asking, type Page, usePage } from "./page.ts";
 /** Asks the session's agent; only the person who asks reads the answer, until they post it. */
 export function AskBox({ asking }: { readonly asking: Asking }) {
 	const page = usePage();
-	const { t, view, set, answers, consult, run } = page;
+	const { t, view, set, answers, consult, waits, run } = page;
 	const answer = answers.find((row) => row.answer === asking.answer);
 	const drop = () => {
 		const { answer: id } = asking;
@@ -47,7 +47,7 @@ export function AskBox({ asking }: { readonly asking: Asking }) {
 				<>
 					<p className={styles.strong}>{answer.question}</p>
 					{answer.body === null ? (
-						<p className={styles.hint}>{t("reading")}</p>
+						<p className={styles.hint}>{t(waits.has(answer.answer) ? "waitsForApproval" : "reading")}</p>
 					) : (
 						<div className={styles.said}>
 							<Markdown breaks text={answer.body} />
