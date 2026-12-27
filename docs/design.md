@@ -4,7 +4,6 @@ What Marginalia is meant to do, and why. Each part says where it stands:
 
 - **Built**: in the code today.
 - **Planned**: decided, not built.
-- **To try**: planned, and rests on something in Pi Roam that was read in its code but never run.
 
 When the code and this document disagree on a **Built** part, the code is right and this document needs fixing.
 
@@ -230,25 +229,32 @@ The roles are Pi Roam's, given in **Share** to a person, a group or through an i
 
 The agent comments, resolves and changes the text only when a person asks. The same will hold for publishing and removing.
 
-### Asking the agent (To try)
+### Asking the agent (Built)
 
-Today, asking also needs permission to send in the Pi session the document lives in. Instead, every Participant may ask, and
-the agent asks for approval before it does more than read the document and answer.
+Someone who may write to the Pi session the document lives in already has its agent do anything there, so their questions go
+into the session's chat, without approval. Every other Participant may ask too, and the agent asks for approval before it does
+more than read the document and answer.
 
 1. A Participant asks in a thread, and the agent wants to run `npm test`.
 2. The agent stops, and the thread says it waits for approval.
 3. The people who approve commands get a request in their Inbox, with the question and the exact command.
 4. The first answer counts. Allowed, that command runs, and nothing else. Declined, the agent answers with what it knows.
 
-If nobody can approve, the agent says so in the thread. It doesn't wait forever.
+If nobody can approve, the agent says so in the thread. After a day without an answer it stops waiting and says that.
+
+Each such question runs in a conversation of its own in the session. So a waiting one doesn't hold up the session's chat, and
+one person's permissions never apply to another's question. It shows beside the chat as "Ben: Why three?" and is put away when
+answered.
 
 A type of request in Pi Roam says only which role may answer, but a single request can name the people it goes to. Marginalia's
 server finds who has "Approves commands" on the document, through a group too, and names them. They also need to be
 Participants in the session. The list is fixed once a request is sent: someone given the permission later gets the next one.
 Someone who lost it can still answer, so Marginalia checks who answered before the command runs.
 
-The approval covers every tool, not only commands, since another tool could change a file too. It covers reading project files
-as well: someone could ask what is in `.env`, and the answer would be in the thread.
+The approval covers every tool, not only commands, since another tool could change a file too. Without it the agent only gets
+Marginalia's own tools to read this one document, reply, answer and summarize. It covers reading project files as well: someone
+could ask what is in `.env`, and the answer would be in the thread. The project's `AGENTS.md` is an exception. Pi Roam gives it to
+every conversation of the session, so an answer can repeat what it says.
 
 Three permissions of Marginalia's own lift this. They are given in **Share** beside the role, on a document or on a place for
 everything below it:
@@ -267,21 +273,20 @@ For example:
 | Team | Participant | Agent may read the project |
 | Maintainers | Editor | all three |
 
+"May read the project" covers paths inside it. A path that leads out of it, or starts at the machine's root, needs approval.
+
 "Agent may run commands" and "Approves commands" are close to giving someone a terminal on the machine. Only Admins give them,
 with that warning beside them.
 
-## What to try first
+## What was tried first
 
-1. A plugin's server writes files on a machine without the agent (`reachMachine`). It works, also for `git`: `test/sync.test.ts`
-   does both on a real server.
-2. A gate pauses a tool call until a person answers in the Inbox. Pi Roam's `rc-approvals` recipe does this for bash.
+Five things rested on Pi Roam's code and had never been run. All five work, and tests on a real server cover them:
+
+1. A plugin's server writes files on a machine without the agent, and runs `git` there (`test/sync.test.ts`).
+2. A gate pauses a tool call until a person answers in the Inbox (`test/apart.test.ts`, as the rest).
 3. The gate covers every tool, also calls inside a script.
-4. A request goes only to the people with "Approves commands", through a group too: the server finds them with `RolePersons`
-   and each one's ticks on the document, and the request names them in `to`.
-5. Each question runs in a conversation of its own, so that a waiting one doesn't hold up the session's chat, and one person's
-   permissions never apply to another's question.
-
-If 2, 3, 4 or 5 doesn't work, asking stays limited to people who may send in the session, as today.
+4. A request goes only to the people with "Approves commands", through a group too.
+5. Each question runs in a conversation of its own.
 
 ## Order of work
 
@@ -291,7 +296,7 @@ If 2, 3, 4 or 5 doesn't work, asking stays limited to people who may send in the
    and 0.3.0 can be released after this. (Built)
 3. Syncing by itself. (Built)
 4. Syncing to a branch, with pushing. (Built)
-5. Asking the agent with approval, and the three permissions.
+5. Asking the agent with approval, and the three permissions. (Built)
 6. Drafts, pending fixes, publishing, the review and removed threads.
 
 ## Still open

@@ -12,9 +12,10 @@ import {
 	type Watchable,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AskApart } from "./apart.ts";
 import { type DocumentId, DocumentKind, type RequestData, RequestEntry } from "./contract.ts";
+import { maySend } from "./leave.ts";
 import { messages } from "./messages.ts";
 
 export type Desk = {
@@ -26,7 +27,10 @@ export type Desk = {
 	readonly place: Watchable<KindName | null>;
 };
 
-/** Sends a person's request to the main agent of the session the document lives in, as that person. */
+/**
+ * Sends a person's request to the agent of the session the document lives in, as that person: into the session's chat,
+ * or for someone who may not write there, into a conversation of its own.
+ */
 export async function request(
 	{ host, workspace, document, given, place }: Desk,
 	{ kind, words, about }: Pick<RequestData, "kind" | "words"> & { readonly about: Readonly<Record<string, string>> },
@@ -42,28 +46,24 @@ export async function request(
 		});
 	}
 	const session = sessionOf(workspace);
-	const access = await ctx.get(SessionAccess, { session, callerKey: callerKey(principal) });
-	try {
-		const answer = await until(access.answer, (now) => now !== undefined, ctx);
-		if (!answer?.ticks.includes("send")) {
-			throw forbidden("marginalia: you may not send to this session's agent", {
-				message: messages.message("mayNotSend"),
-			});
-		}
-	} finally {
-		access.release();
-	}
+	const text = requestText({ document, name: here.name, ...about }, kind, words);
 	const data: RequestData = { document, name: here.name, kind, words };
+	const entry = { kind: RequestEntry.kind, data };
+	const requestId = `${document}:${uuidv7()}`;
+	const { person, name } = principal;
+	if (!(await maySend(person, workspace, ctx))) {
+		const subject = (about.answer ?? about.comment ?? about.level)!;
+		const question = { document, title: here.name, subject, person, name, words };
+		await host.root(
+			async (root) => (await root.get(AskApart, { session })).ask({ question, text, entry, requestId }, root),
+			ctx,
+		);
+		return;
+	}
 	await host.root(
 		async (root) =>
 			(await root.get(SessionControl, { session })).send(
-				{
-					text: requestText({ document, name: here.name, ...about }, kind, words),
-					author: { kind: "person", person: principal.person, name: principal.name },
-					entry: { kind: RequestEntry.kind, data },
-					requestId: `${document}:${uuidv7()}`,
-					whenBusy: "followUp",
-				},
+				{ text, author: { kind: "person", person, name }, entry, requestId, whenBusy: "followUp" },
 				root,
 			),
 		ctx,

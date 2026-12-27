@@ -53,6 +53,7 @@ import {
 	Thread,
 	Version,
 	VersionNumber,
+	Wait,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
@@ -71,7 +72,7 @@ const Hashes = arr(obj({ path: str(), hash: str() }));
 
 /** Every document's discussion. It checks no caller: the kind's ticks admitted them. */
 export const DiscussionStore = marginaliaPlugin.local("store", {
-	version: 2,
+	version: 3,
 	params: {},
 	members: {
 		versions: queries(Version, { ofDocument: OfDocument }),
@@ -80,6 +81,8 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		comments: queries(Comment, { ofDocument: OfDocument }),
 		log: queries(LogEntry, { ofDocument: OfDocument }),
 		answers: queries(Answer, { ofPerson: obj({ document: DocumentId, person: PersonId }) }),
+		waits: queries(Wait, { ofDocument: OfDocument }),
+		setWaiting: method(obj({ document: DocumentId, subject: Id, isWaiting: bool() }), nul()),
 		syncs: queries(Sync, { ofDocument: OfDocument }),
 		files: method(obj({ document: DocumentId, name: str() }), obj({ files: Files, changes: int() })),
 		syncTo: method(obj({ document: DocumentId, workspace: WorkspaceId, target: union([SyncTarget, nul()]) }), nul()),
@@ -174,6 +177,12 @@ const Answers = marginaliaPlugin.table("answers", {
 	indexes: { by_person: ["document", "person", "answer"] },
 });
 
+const Waits = marginaliaPlugin.table("waits", {
+	version: 1,
+	columns: { document: DocumentId, subject: str() },
+	key: ["document", "subject"],
+});
+
 type Said = Pick<Static<typeof NewComment>, "body" | "attached" | "answer">;
 
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
@@ -186,6 +195,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const log = self.table(Log);
 		const syncs = self.table(Syncs);
 		const answers = self.table(Answers);
+		const waits = self.table(Waits);
 
 		const placesOf = ({ document }: { readonly document: DocumentId }) =>
 			query(Places)
@@ -340,6 +350,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							.orderBy((r) => r.answer, "asc"),
 				},
 			),
+
+			waits: self.queries(
+				waits,
+				{ map: ({ subject }) => ({ subject }) },
+				{ ofDocument: ({ document }) => query(Waits).where((r) => eq(r.document, document)) },
+			),
+			setWaiting: ({ document, subject, isWaiting }, ctx) =>
+				self.tx(async (tx) => {
+					if (isWaiting) tx.put(waits, { document, subject });
+					else tx.delete(waits, { document, subject });
+					return null;
+				}, ctx),
 
 			files: ({ document, name }, ctx) =>
 				self.tx(async (tx) => {
@@ -667,6 +689,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(syncs, (r) => eq(r.document, document));
 					tx.deleteWhere(log, (r) => eq(r.document, document));
 					tx.deleteWhere(answers, (r) => eq(r.document, document));
+					tx.deleteWhere(waits, (r) => eq(r.document, document));
 					return null;
 				}, ctx),
 		};

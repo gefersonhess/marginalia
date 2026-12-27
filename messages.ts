@@ -10,6 +10,13 @@ export const messages = marginaliaPlugin.messages({
 		tickComment: "Comment",
 		tickConsult: "Ask the agent",
 		tickWrite: "Edit the text",
+		roleReads: "Agent may read the project for them",
+		roleRuns: "Agent may run commands for them (like a terminal on the machine)",
+		roleApproves: "Approves commands (like a terminal on the machine)",
+		approvalTitle: "The agent asks to run something",
+		approvalFor: (person: string, document: string, question: string) =>
+			`for ${person}, who asked in “${document}”: ${question}`,
+		waitsForApproval: "The agent waits until someone approves what it wants to run.",
 		tickManage: "Choose where it syncs",
 		tickAssist: "Answer and summarize",
 
@@ -20,7 +27,6 @@ export const messages = marginaliaPlugin.messages({
 		gone: "That comment is gone, or no longer waits for this.",
 		otherThread: "The comment you reply to is in another thread.",
 		noSession: "The agent can only be asked in a document that lives in a session.",
-		mayNotSend: "You may not write to this session's agent.",
 
 		loading: "Loading the text…",
 		agent: "Agent",
