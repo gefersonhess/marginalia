@@ -52,10 +52,24 @@ There are two ways to publish:
 | | Small fix | Revision |
 |---|---|---|
 | For | typos, wording | changes to the content |
-| Number | 3.1 | 4 |
+| After version 3 | version 4, marked "Small fix" | version 4 |
 | Threads | stay as they are | reviewed first |
 
+Both take the next whole number, so the stored versions and the file names stay as they are. Versions from before this have no
+mark and count as revisions.
+
 If a small fix changes words a thread is on, Marginalia suggests a revision instead.
+
+### Pending fixes (Planned)
+
+A typo doesn't need a version of its own. **Pending fixes** is one list per document, which every Editor sees and can add to.
+A larger rewrite stays in the Editor's own draft, which only they see.
+
+- A fix shows the old and the new words and who made it. Any Editor can take one off the list.
+- Any Editor can publish the list as one small fix. Whoever publishes a revision can take the fixes along.
+- The version's note names the people whose fixes are in it.
+- If the text under a fix changed meanwhile, the fix says so and stays out until an Editor redoes or removes it.
+- Everyone else sees the published text only.
 
 ### Reviewing the threads (Planned)
 
@@ -83,7 +97,8 @@ The line near changed words then remains only for a thread that was kept althoug
 The copy goes one way, from Pi Roam to the repository. Nothing is merged back, so there are no conflicts to solve. An import
 makes a new document from a copy, to restore or to look at a discussion.
 
-Today the agent can export and import a folder of Markdown files (Built). The format below replaces the Markdown thread files.
+Today the agent can export and import a folder of Markdown files (Built, not released). The format below replaces the Markdown
+thread files before 0.3.0 is released. An import then reads only the new format, not folders exported in the old one.
 
 ### Files
 
@@ -92,7 +107,7 @@ docs/discussions/
   README.md             every discussion, with its open questions
   job-queue/
     README.md           decisions, open questions, removed threads
-    discussion.yaml     the document's ID, its title and its versions
+    discussion.yaml     the document's ID, its title and its versions, small fixes marked
     document.md         the newest text
     versions/1.md       older texts
     threads/
@@ -112,6 +127,7 @@ A thread is a log: each thing that happens is an entry with its own ID, and entr
 ```yaml
 thread: eab87a929d92
 selected_text: retry three times
+position: 25-42
 started_in: 1
 status: open
 log:
@@ -119,13 +135,25 @@ log:
     type: comment
     author: Maya
     timestamp: 2026-12-14T09:12:00Z
+    version: 1
     text: Three is too few for email.
   - id: c4d81e6620fa
     type: comment
     in: 1f0c5a7be913
     author: Omar
     timestamp: 2026-12-14T09:20:00Z
+    version: 1
     text: How long was the last outage?
+  - id: 7be2904fd13a
+    type: comment
+    in: 1f0c5a7be913
+    reply_to: c4d81e6620fa
+    quote: the last outage
+    author: Maya
+    timestamp: 2026-12-14T09:31:00Z
+    question: How long was the email outage in November?
+    version: 2
+    text: Two hours, says the incident report.
   - id: 90ab37d5e2c8
     type: resolve
     in: 1f0c5a7be913
@@ -136,8 +164,11 @@ log:
 
 - `in` names the comment whose side thread the entry is in. Without it, the entry is in the main thread. The log stays one
   flat list however deep the side threads go.
-- The types are `comment`, `resolve` and `reopen`, and later `remove` and `restore`. A reply that
-  reopens a thread adds a `reopen` before it.
+- `position` is where the selected words start and end in the text of version `started_in`, counted as people read it,
+  without Markdown marks. When the words occur more than once, an import takes the ones closest to it.
+- The types are `comment`, `resolve`, `summary` and `reopen`, and later `remove` and `restore`. A `summary` is one written
+  after the thread was resolved, such as the agent's; the newest one counts. A reply adds a `reopen` before it for every
+  resolved level it reopens: its own and those above.
 - `status` is worked out from the log, so that a reader needn't. An import ignores it.
 - `selected_text`, `author`, `timestamp` and `text` are named as in [Sidemark](https://sidemark.org/specification.html). The
   format isn't Sidemark's: that has no side threads with a summary of their own.
@@ -145,7 +176,22 @@ log:
 Marginalia keeps only the newest summary of a thread today, not who resolved or reopened it and when. It has to record that
 first. Threads resolved before then have a `resolve` entry without an author or a time.
 
-Drawings on canvases and the agent's private answers are not in the files.
+These fields are there only when they apply:
+
+| Field | On | Says |
+|---|---|---|
+| `diagram: true` | the thread | it is on a whole diagram, whose source is the `selected_text` |
+| `version` | a comment | the version its author was reading; comments from before this was recorded have none |
+| `reply_to` | a comment | the comment it answers, on the same level |
+| `quote` | a comment | the words it picks out of the comment it answers, or of the one whose side thread it is in |
+| `question` | a comment | the `text` is the agent's answer to this question, and `author` is who posted it |
+| `agent: true` | any entry | the agent wrote it itself. A person may be called "Agent" too |
+| `canvas` | a comment | the ID of the canvas shown in it |
+
+Marginalia shows a comment's version, as in "Maya, on version 3", only when it isn't the one the thread started in.
+
+Drawings on canvases and the agent's private answers are not in the files. An import leaves a note where a canvas was.
+Apart from canvases, exporting an imported discussion gives the same thread files again.
 
 ### Syncing (To try)
 
@@ -175,7 +221,7 @@ The roles are Pi Roam's, given in **Share** to a person, a group or through an i
 |---|---|---|
 | Viewer | read the text, threads, summaries and old versions | read removed threads |
 | Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases | |
-| Editor | change the text, add canvases | drafts, publishing, removing threads and putting them back, **Sync now** |
+| Editor | change the text, add canvases | drafts, pending fixes, publishing, removing threads and putting them back, **Sync now** |
 | Admin | share the document | choose where it syncs, turn on pushing |
 
 The agent comments, resolves and changes the text only when a person asks. The same will hold for publishing and removing.
@@ -191,6 +237,11 @@ the agent asks for approval before it does more than read the document and answe
 4. The first answer counts. Allowed, that command runs, and nothing else. Declined, the agent answers with what it knows.
 
 If nobody can approve, the agent says so in the thread. It doesn't wait forever.
+
+A type of request in Pi Roam says only which role may answer, but a single request can name the people it goes to. Marginalia's
+server finds who has "Approves commands" on the document, through a group too, and names them. They also need to be
+Participants in the session. The list is fixed once a request is sent: someone given the permission later gets the next one.
+Someone who lost it can still answer, so Marginalia checks who answered before the command runs.
 
 The approval covers every tool, not only commands, since another tool could change a file too. It covers reading project files
 as well: someone could ask what is in `.env`, and the answer would be in the thread.
@@ -220,24 +271,25 @@ with that warning beside them.
 1. A plugin's server writes files on a machine without the agent (`reachMachine`).
 2. A gate pauses a tool call until a person answers in the Inbox. Pi Roam's `rc-approvals` recipe does this for bash.
 3. The gate covers every tool, also calls inside a script.
-4. A request goes only to the people with "Approves commands", through a group too.
+4. A request goes only to the people with "Approves commands", through a group too: the server finds them with `RolePersons`
+   and each one's ticks on the document, and the request names them in `to`.
 5. Each question runs in a conversation of its own, so that a waiting one doesn't hold up the session's chat, and one person's
    permissions never apply to another's question.
 
-If 3 or 5 doesn't work, asking stays limited to people who may send in the session, as today.
+If 2, 3, 4 or 5 doesn't work, asking stays limited to people who may send in the session, as today.
 
 ## Order of work
 
-1. Record who resolved or reopened a thread, and when.
-2. The YAML files and both `README.md` files, with **Sync now** to a folder.
+1. Record who resolved or reopened a thread, and when, and which version a comment's author was reading. Neither can be filled
+   in afterwards.
+2. The YAML files and both `README.md` files, with **Sync now** to a folder. They replace the Markdown export and its example,
+   and 0.3.0 can be released after this.
 3. Syncing by itself.
 4. Syncing to a branch, with pushing.
 5. Asking the agent with approval, and the three permissions.
-6. Drafts, publishing, the review and removed threads.
+6. Drafts, pending fixes, publishing, the review and removed threads.
 
 ## Still open
 
 - Whether a document may live elsewhere in the repository, such as `docs/rfcs/job-queue.md`, instead of `document.md` in its
-  discussion's folder.
-- Whether an Editor can share a draft for comments before publishing it.
-- Whether a comment shows the version its author was reading.
+  discussion's folder. This waits: an optional path in `discussion.yaml` can be added later without changing the other files.
