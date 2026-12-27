@@ -1,9 +1,9 @@
 import {
 	arr,
 	bool,
-	EpochMs,
 	epochNow,
 	eq,
+	evolveTable,
 	type FacetHost,
 	inArray,
 	int,
@@ -41,6 +41,7 @@ import {
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
+import { CommentsV1, VersionsV1 } from "./stored-v1.ts";
 import { blockAt, type DocumentText, documentText, oneLine, trimmed } from "./text.ts";
 import { Comparison, type Range } from "./words.ts";
 
@@ -83,17 +84,9 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 	},
 });
 
-const Versions = marginaliaPlugin.table("versions", {
-	version: 1,
-	columns: {
-		document: DocumentId,
-		version: int(),
-		author: json(Author, { version: 1 }),
-		note: str(),
-		at: EpochMs,
-	},
-	key: ["document", "version"],
-});
+const Versions = evolveTable(VersionsV1, (t) =>
+	t.json("author", json(Author, { version: 2, migrate: (old) => old as Author })),
+);
 
 const Sources = marginaliaPlugin.table("sources", {
 	version: 1,
@@ -113,11 +106,9 @@ const Places = marginaliaPlugin.table("places", {
 	key: ["document", "thread", "version"],
 });
 
-const Comments = marginaliaPlugin.table("comments", {
-	version: 1,
-	columns: { document: DocumentId, comment: str(), row: json(Comment, { version: 1 }) },
-	key: ["document", "comment"],
-});
+const Comments = evolveTable(CommentsV1, (t) =>
+	t.json("row", json(Comment, { version: 2, migrate: (old) => old as Comment })),
+);
 
 const Answers = marginaliaPlugin.table("answers", {
 	version: 1,
