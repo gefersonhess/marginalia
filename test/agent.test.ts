@@ -19,7 +19,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { type DocumentId, DocumentKind, type LogEntry } from "../contract.ts";
+import { type Backlink, type DocumentId, DocumentKind, type LogEntry } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TEXT = "Failed jobs are retried five times.";
@@ -135,6 +135,21 @@ describe("the session's agent", () => {
 			const { rows } = await until(ref.comments!, ({ rows }) => rows.length === 2, within("the reply", ctx));
 			assert.deepEqual([rows[1]!.author.kind, rows[1]!.replyTo, rows[1]!.level], ["agent", comment, thread]);
 			assert.ok(rows[1]!.attached !== null && rows[1]!.attached !== document);
+		});
+	});
+
+	it("starts a document from a thread, and lists what links back", async () => {
+		const document = await made();
+		await asOwner(document, async (ref, ctx) => {
+			const { thread } = await ref.startThread!({ version: 1, start: 0, end: 11, body: "Its own document?" }, ctx);
+			const { links } = await script(`
+				const { document: retries } = await ${TOOL}make({ name: "Retries", markdown: "From [Queue](marginalia:${document}/${thread})." });
+				await ${TOOL}reply({ document: "${document}", level: "${thread}", version: 1, body: \`Started [Retries](marginalia:\${retries}).\` });
+				return await ${TOOL}backlinks({ document: "${document}" });`);
+			assert.deepEqual(
+				links.map(({ name, thread, before, words, after }: Backlink) => [name, thread, before, words, after]),
+				[["Retries", null, "From ", "Queue", "."]],
+			);
 		});
 	});
 

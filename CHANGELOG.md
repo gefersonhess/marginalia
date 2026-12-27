@@ -14,6 +14,10 @@
 - Two ways to publish: a small fix, and a revision with a decision for every thread. Threads a revision removes move to the
   end of the document, where an Editor can put them back.
 - Pending fixes: Editors fix words on a list they share, and publish them together.
+- Links between documents, and to one thread of a document. Type `[[` in a text or a comment, or paste what **Copy link**
+  gives. **Linked from** lists what links to a document, with the words around each link.
+- **New document** in a comment's box starts a document from a thread, with links both ways.
+- The agent's `backlinks` tool lists the links to a document.
 - Copy thread ID, on an open thread and an open side thread.
 - Marginalia records who resolved or reopened a thread and when, and which version a comment's author was reading. A
   comment made on another version than its thread's says so. The agent's reply tool needs that `version`.

@@ -32,6 +32,10 @@ export class Discussion {
 		return this.#comments.get(id);
 	}
 
+	has(thread: string): boolean {
+		return this.#threads.has(thread);
+	}
+
 	inside(level: string): readonly Comment[] {
 		return this.#inside.get(level) ?? [];
 	}

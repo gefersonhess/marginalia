@@ -80,6 +80,35 @@ const changed = (path: string, change: (content: string) => string) =>
 	filesOf(QUEUE).map((file) => (file.path === path ? { path, content: change(file.content) } : file));
 const contentOf = (path: string) => filesOf(QUEUE).find((file) => file.path === path)!.content;
 
+describe("links to other documents", () => {
+	const retries = "0190aa11-22bb-7ccc-8ddd-0123456789ab";
+	const linking: Archive = {
+		...QUEUE,
+		versions: [{ ...QUEUE.versions[0]!, markdown: `# Queue\n\nSee [Retries](marginalia:${retries}).` }],
+		threads: [
+			{
+				...QUEUE.threads[1]!,
+				on: { version: 1, start: 0, end: 5, quote: "Queue", diagram: false },
+				log: [said("c7", "abcdef", `Or [why five](marginalia:${retries}/0190aa11-22bb-7ccc-8ddd-ba9876543210)?`)],
+			},
+		],
+	};
+	const listOf = (beside?: ReadonlyMap<string, string>) =>
+		filesOf(linking, beside)[0]!.content.match(/## Linked documents\n\n([\s\S]*)\n$/)?.[1];
+
+	it("are listed by id, and lead to one that is synced beside it", () => {
+		assert.equal(listOf(), "- Retries · `0123456789ab`\n- why five · `0123456789ab`, thread `ba9876543210`");
+		assert.equal(
+			listOf(new Map([[retries, "retries"]])),
+			"- [Retries](<../retries/README.md>)\n- [why five](<../retries/README.md>), thread `ba9876543210`",
+		);
+	});
+
+	it("come back as they were written", () => {
+		assert.deepEqual(archiveOf(filesOf(linking, new Map([[retries, "retries"]]))), linking);
+	});
+});
+
 describe("a discussion in files", () => {
 	it("comes back as it left, whatever people wrote", () => {
 		assert.deepEqual(archiveOf(filesOf(QUEUE)), QUEUE);

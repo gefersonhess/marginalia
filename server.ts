@@ -9,6 +9,9 @@ import {
 	type PersonId,
 	type PiRoamPrincipal,
 	type Reference,
+	type ThingId,
+	ThingPlace,
+	until,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -18,12 +21,13 @@ import {
 	PersonsRemoved,
 	ServerRuntime,
 	serveRequestTypes,
+	serveSelections,
 	Things,
 	thingServer,
 	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
-import { type Author, DocumentKind, type SyncTarget, ToolApproval } from "./contract.ts";
+import { AllDocuments, type Author, type Backlink, DocumentKind, type SyncTarget, ToolApproval } from "./contract.ts";
 import { approversOf, isApproved, leaveOf } from "./leave.ts";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
@@ -35,6 +39,7 @@ const DRAFTERS = 50;
 
 export default defineFacet((host, self) => {
 	serveRequestTypes(self, [ToolApproval]);
+	serveSelections(host, [AllDocuments]);
 	serveStore(host);
 	serveSyncer(host);
 	thingServer(host, DocumentKind, {
@@ -81,6 +86,21 @@ export default defineFacet((host, self) => {
 				files: async (_args, ctx) => {
 					const name = (await things.nameOf({ thing: document }, ctx)) ?? "";
 					return (await store.files({ document, name }, ctx)).files;
+				},
+				linkedFrom: async (_args, ctx) => {
+					const links = await store.linksTo({ document }, ctx);
+					const sources = [...new Set(links.map((link) => link.document))];
+					const names = new Map(
+						await Promise.all(
+							sources.map(
+								async (source) => [source, await nameFor(caller, source, workspace, things, ctx)] as const,
+							),
+						),
+					);
+					return links.flatMap((link): Backlink[] => {
+						const name = names.get(link.document);
+						return name === undefined ? [] : [{ ...link, name }];
+					});
 				},
 				syncTo: async ({ target }, ctx) => {
 					if (target !== null) await checkTarget(target, workspace, things, ctx);
@@ -168,6 +188,37 @@ export default defineFacet((host, self) => {
 		});
 	});
 });
+
+/** The name of a document that `caller` may read, where it lives or from `workspace`. */
+async function nameFor(
+	caller: Caller,
+	document: ThingId,
+	workspace: WorkspaceId,
+	things: Reference<typeof Things>,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<string | undefined> {
+	const callerKey = callerKeyOf(caller);
+	for (const place of [await placeOf(document, ctx), workspace]) {
+		if (place === undefined) continue;
+		const answer = await things.answerOf({ workspace: place, thing: document, callerKey }, ctx);
+		if (answer?.ticks.includes("read")) return answer.name;
+	}
+	return undefined;
+}
+
+async function placeOf(thing: ThingId, ctx: Ctx<PiRoamPrincipal>): Promise<WorkspaceId | undefined> {
+	try {
+		const place = await ctx.get(ThingPlace, { thing });
+		try {
+			return await until(place.workspace, (at) => at !== "", ctx);
+		} finally {
+			place.release();
+		}
+	} catch {
+		// It is gone: a place refuses whoever asks for a thing it no longer holds.
+		return undefined;
+	}
+}
 
 async function checkTarget(
 	{ machine, folder, branch }: SyncTarget,

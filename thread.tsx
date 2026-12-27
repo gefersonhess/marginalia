@@ -1,12 +1,14 @@
-import { Diagram, Markdown } from "@earendil-works/elanor-markdown/react";
+import { Diagram } from "@earendil-works/elanor-markdown/react";
 import { Button, CopyButton, IconButton } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
-import { AddIcon, CloseIcon, ExpandMoreIcon, HostedView, useLinks } from "@earendil-works/pi-roam/v1/web";
+import { AddIcon, CloseIcon, ExpandMoreIcon, HostedView, LinkIcon, useLinks } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useMemo, useState } from "react";
 import { AskBox } from "./ask.tsx";
 import { Composer } from "./composer.tsx";
 import type { Comment } from "./contract.ts";
+import { Said } from "./doc-link.tsx";
 import type { Note } from "./layout.ts";
+import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { type Page, usePage } from "./page.ts";
 import { SummaryBox } from "./summary.tsx";
@@ -15,7 +17,16 @@ import { blockAt, oneLine, shortId } from "./text.ts";
 const LONG = 10;
 const FENCE = /```mermaid\s*\n[\s\S]*?(?:```|$)/g;
 
-const plain = (body: string) => oneLine(body.replace(FENCE, " ").replace(/[*_`#>]/g, ""));
+const LINKS = /\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)/g;
+const WORDS_MAX = 80;
+
+const plain = (body: string) =>
+	oneLine(
+		body
+			.replace(FENCE, " ")
+			.replace(LINKS, "$1")
+			.replace(/[*_`#>\\]/g, ""),
+	);
 
 export const day = (at: number) =>
 	new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -44,6 +55,23 @@ function Fold({ isOpen, onClick, children }: { isOpen: boolean; onClick: () => v
 function CopyId({ level }: { readonly level: string }) {
 	const { t } = usePage();
 	return <CopyButton aria-label={t("copyId")} copiedLabel={t("copied")} density="compact" value={shortId(level)} />;
+}
+
+/** Copies a link to a thread, for a comment or a text in any document. */
+function CopyThreadLink({ thread }: { readonly thread: string }) {
+	const { t, document, name, wordsOf } = usePage();
+	const words = wordsOf(thread);
+	const cut = words.length > WORDS_MAX ? `${words.slice(0, WORDS_MAX)}…` : words;
+	const value = linkTo(t("wordsIn", cut, name), { document, thread });
+	return (
+		<CopyButton
+			aria-label={t("copyLink")}
+			copiedLabel={t("copied")}
+			density="compact"
+			icon={<LinkIcon />}
+			value={value}
+		/>
+	);
 }
 
 /** A closed thread: its first comment and how much is in it, or a small tag at its words when there is no room. */
@@ -116,6 +144,7 @@ export function OpenCard({ thread, note }: { readonly thread: string; readonly n
 						{isResolved ? t("reopenThread") : t("resolveThread")}
 					</button>
 				)}
+				<CopyThreadLink thread={thread} />
 				<CopyId level={thread} />
 				<IconButton aria-label={t("close")} onClick={() => openThread(null)}>
 					<CloseIcon />
@@ -352,7 +381,7 @@ function CommentRow({ comment: row, isTop = false }: { readonly comment: Comment
 				{question && <p className={styles.re}>{t("askedBy", author.name, question)}</p>}
 				{body && (
 					<div className={styles.said} data-comment={id}>
-						<Markdown breaks text={body} />
+						<Said text={body} />
 					</div>
 				)}
 				{attached !== null && <Attached thing={attached} />}

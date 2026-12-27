@@ -1,7 +1,7 @@
 import type { Context, Messages, Translator, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { Access } from "@earendil-works/pi-roam/v1/web";
 import { createContext, useContext } from "react";
-import type { Answer, DocumentKind } from "./contract.ts";
+import type { Answer, DocumentId, DocumentKind } from "./contract.ts";
 import type { Discussion } from "./discussion.ts";
 import type { messages } from "./messages.ts";
 import type { DocumentText } from "./text.ts";
@@ -48,13 +48,18 @@ type TextOf<T> = T extends Messages<infer N, infer M> ? Translator<N, M> : never
 export type Page = {
 	readonly t: TextOf<typeof messages>;
 	readonly workspace: WorkspaceId;
+	readonly document: DocumentId;
+	/** The document's name, once it is known. */
+	readonly name: string;
 	readonly doc: Discussion;
 	readonly answers: readonly Answer[];
 	readonly view: View;
+	readonly read: Access<typeof DocumentKind.contract, "read"> | undefined;
 	readonly comment: Access<typeof DocumentKind.contract, "comment"> | undefined;
 	readonly consult: Access<typeof DocumentKind.contract, "consult"> | undefined;
 	readonly write: Write | undefined;
 	readonly mayDraw: boolean;
+	readonly mayMake: boolean;
 	/** The comments, answers and levels whose agent waits for an approval. */
 	readonly waits: ReadonlySet<string>;
 	readonly isPending: boolean;
@@ -64,6 +69,8 @@ export type Page = {
 	run<T>(call: (ctx: Context) => Promise<T>, then?: (value: T) => void): Promise<void>;
 	go(version: number): void;
 	openThread(thread: string | null): void;
+	/** Opens a thread of the newest version and brings it into view. */
+	showThread(thread: string): void;
 	openSide(comment: string): void;
 	closeSide(comment: string): void;
 	isTooDeep(comment: string): boolean;

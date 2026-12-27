@@ -1,16 +1,19 @@
 import { Diagram } from "@earendil-works/elanor-markdown/react";
-import { Button, Checkbox, SelectionControlAndLabel, TextArea } from "@earendil-works/elanor-react";
+import { Button, Checkbox, Input, SelectionControlAndLabel } from "@earendil-works/elanor-react";
 import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 import { useMakeIn } from "@earendil-works/pi-roam/v1/web";
 import { useId, useState } from "react";
-import type { Comment } from "./contract.ts";
+import { type Comment, DocumentKind } from "./contract.ts";
 import { useFieldInView } from "./focus.ts";
+import { LinkField } from "./link-field.tsx";
+import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { usePage } from "./page.ts";
 
 const FENCE = /```mermaid\s*\n([\s\S]*?)(?:```|$)/;
 const FIRST_DIAGRAM = '\n```mermaid\nflowchart LR\n  A["First step"] --> B["Next step"]\n```\n';
 const NAME_MAX = 80;
+const DOCUMENT_NAME_MAX = 200;
 
 type Props = { readonly heading: string; readonly action: string; readonly thread?: string; readonly after?: Comment };
 
@@ -23,9 +26,11 @@ export function Composer({ heading, action, thread, after }: Props) {
 	const field = useFieldInView();
 	const [body, setBody] = useState("");
 	const [hasCanvas, setHasCanvas] = useState(false);
+	const [newName, setNewName] = useState<string | null>(null);
 	const [asksAgent, setAsksAgent] = useState(after?.author.kind === "agent");
 	const diagram = body.match(FENCE)?.[1]?.trim();
-	const isEmpty = body.trim() === "" && !hasCanvas;
+	const isUnnamed = newName?.trim() === "";
+	const isEmpty = isUnnamed || (body.trim() === "" && !hasCanvas && newName === null);
 
 	const send = () => {
 		const { starting, writing, sides, version } = view;
@@ -35,7 +40,21 @@ export function Composer({ heading, action, thread, after }: Props) {
 				const on = thread === undefined ? t("quoted", starting?.words ?? "") : page.wordsOf(thread);
 				const name = t("canvasOn", on).slice(0, NAME_MAX);
 				const canvas = hasCanvas && (await makeIn(workspace, BoardKind, { name, input: {} }, ctx)).thing;
-				const says = { ...(body.trim() && { body }), ...(canvas && { attached: canvas }) };
+				const from = linkTo(t("wordsIn", on, page.name), { document: page.document, thread: thread ?? null });
+				const started = newName?.trim();
+				const made =
+					started &&
+					(
+						await makeIn(
+							workspace,
+							DocumentKind,
+							{ name: started, input: { markdown: t("startedFrom", from) } },
+							ctx,
+						)
+					).thing;
+				const link = made && linkTo(started, { document: made, thread: null });
+				const said = [body.trim(), link && t("startedDocument", link)].filter(Boolean).join("\n\n");
+				const says = { ...(said && { body: said }), ...(canvas && { attached: canvas }) };
 				if (starting === null) return comment.reply({ ...writing!, version, ...says }, ctx);
 				return comment.startThread({ version, start: starting.start, end: starting.end, ...says }, ctx);
 			},
@@ -57,11 +76,11 @@ export function Composer({ heading, action, thread, after }: Props) {
 			<label className={styles.strong} htmlFor={id}>
 				{heading}
 			</label>
-			<TextArea
+			<LinkField
+				field={field}
 				id={id}
+				onChange={setBody}
 				onKeyDown={(event) => event.key === "Enter" && (event.metaKey || event.ctrlKey) && send()}
-				onValueChange={setBody}
-				ref={field}
 				rows={3}
 				value={body}
 			/>
@@ -73,6 +92,26 @@ export function Composer({ heading, action, thread, after }: Props) {
 						{t("removeCanvas")}
 					</button>
 				</p>
+			)}
+			{newName !== null && (
+				<div className={styles.composer}>
+					<label className={styles.strong} htmlFor={`${id}-name`}>
+						{t("newDocumentName")}
+					</label>
+					<Input
+						autoFocus
+						id={`${id}-name`}
+						maxLength={DOCUMENT_NAME_MAX}
+						onValueChange={setNewName}
+						value={newName}
+					/>
+					<p className={styles.hint}>
+						{t("newDocumentHint")}{" "}
+						<button className={styles.link} onClick={() => setNewName(null)} type="button">
+							{t("noNewDocument")}
+						</button>
+					</p>
+				</div>
 			)}
 			{consult !== undefined && (
 				<SelectionControlAndLabel
@@ -95,6 +134,11 @@ export function Composer({ heading, action, thread, after }: Props) {
 				<button className={styles.link} onClick={() => setBody(body + FIRST_DIAGRAM)} type="button">
 					{t("addDiagram")}
 				</button>
+				{page.mayMake && newName === null && (
+					<button className={styles.link} onClick={() => setNewName("")} type="button">
+						{t("newDocument")}
+					</button>
+				)}
 				{page.mayDraw && !hasCanvas && (
 					<button className={styles.link} onClick={() => setHasCanvas(true)} type="button">
 						{t("addCanvas")}

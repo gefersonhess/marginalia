@@ -1,4 +1,5 @@
 import {
+	and,
 	arr,
 	bool,
 	EpochMs,
@@ -61,6 +62,7 @@ import {
 	Wait,
 } from "./contract.ts";
 import { placed } from "./fixes.ts";
+import { linksIn } from "./links.ts";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
 import { CommentsV1, LogV1, ThreadsV1, VersionsV1 } from "./stored-v1.ts";
@@ -78,9 +80,18 @@ const By = { document: DocumentId, author: Author, person: opt(PersonId) };
 
 const Hashes = arr(obj({ path: str(), hash: str() }));
 
+/** Stands in `document`: in its newest text, or in a comment of `thread`. */
+const StoredLink = obj({
+	document: DocumentId,
+	thread: union([Id, nul()]),
+	before: str(),
+	words: str(),
+	after: str(),
+});
+
 /** Every document's discussion. It checks no caller: the kind's ticks admitted them. */
 export const DiscussionStore = marginaliaPlugin.local("store", {
-	version: 4,
+	version: 5,
 	params: {},
 	members: {
 		versions: queries(Version, { ofDocument: OfDocument }),
@@ -90,6 +101,7 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		log: queries(LogEntry, { ofDocument: OfDocument }),
 		answers: queries(Answer, { ofPerson: OfPerson }),
 		waits: queries(Wait, { ofDocument: OfDocument }),
+		linksTo: method(OfDocument, arr(StoredLink)),
 		setWaiting: method(obj({ document: DocumentId, subject: Id, isWaiting: bool() }), nul()),
 		syncs: queries(Sync, { ofDocument: OfDocument }),
 		files: method(obj({ document: DocumentId, name: str() }), obj({ files: Files, changes: int() })),
@@ -205,6 +217,21 @@ const Waits = marginaliaPlugin.table("waits", {
 	key: ["document", "subject"],
 });
 
+/** `source`: the comment a link stands in, or `TEXT`. */
+const Links = marginaliaPlugin.table("links", {
+	version: 1,
+	columns: {
+		document: DocumentId,
+		source: str(),
+		index: int(),
+		to: str(),
+		row: json(StoredLink, { version: 1 }),
+	},
+	key: ["document", "source", "index"],
+	indexes: { by_target: ["to", "document", "source", "index"] },
+});
+const TEXT = "";
+
 type Said = Pick<Static<typeof NewComment>, "body" | "attached" | "answer">;
 
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
@@ -220,6 +247,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const waits = self.table(Waits);
 		const drafts = self.table(Drafts);
 		const fixes = self.table(Fixes);
+		const links = self.table(Links);
 
 		const placesOf = ({ document }: OfDocument) =>
 			query(Places)
@@ -267,9 +295,27 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (sync !== undefined) tx.update(syncs, { document }, { changes: sync.changes + 1, changedAt: epochNow() });
 		};
 
+		const putLinks = (tx: Tx, document: DocumentId, source: string, thread: string | null, markdown: string) => {
+			for (const [index, { document: to, thread: _, ...around }] of linksIn(markdown).entries()) {
+				if (to === document) continue;
+				tx.put(links, { document, source, index, to, row: { document, thread, ...around } });
+			}
+		};
+
+		const putTextLinks = (tx: Tx, document: DocumentId, markdown: string) => {
+			tx.deleteWhere(links, (r) => and(eq(r.document, document), eq(r.source, TEXT)));
+			putLinks(tx, document, TEXT, null, markdown);
+		};
+
+		const putComment = (tx: Tx, document: DocumentId, row: Comment) => {
+			tx.put(comments, { document, comment: row.comment, row });
+			putLinks(tx, document, row.comment, row.thread, row.body);
+		};
+
 		const putVersion = (tx: Tx, { markdown, ...row }: Omit<Archive["versions"][number], "at"> & OfDocument) => {
 			tx.put(versions, { ...row, at: epochNow() });
 			tx.put(sources, { document: row.document, version: row.version, markdown });
+			putTextLinks(tx, row.document, markdown);
 		};
 
 		const draftOf = async (tx: Tx, document: DocumentId, person: PersonId) => {
@@ -414,6 +460,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{ map: ({ subject }) => ({ subject }) },
 				{ ofDocument: ({ document }) => query(Waits).where((r) => eq(r.document, document)) },
 			),
+			linksTo: ({ document }, ctx) =>
+				self.tx(async (tx) => {
+					// Index `by_target`: the target fixed, then the document and the place in it.
+					const found = query(Links)
+						.where((r) => eq(r.to, document))
+						.orderBy((r) => r.document, "asc")
+						.orderBy((r) => r.source, "asc")
+						.orderBy((r) => r.index, "asc");
+					return (await allOf(tx.rows(links, found))).map(({ row }) => row);
+				}, ctx),
 			setWaiting: ({ document, subject, isWaiting }, ctx) =>
 				self.tx(async (tx) => {
 					if (isWaiting) tx.put(waits, { document, subject });
@@ -449,7 +505,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						},
 					);
 					const sync = await tx.get(syncs, { document });
-					return { files: [...filesOf(archive)], changes: sync?.changes ?? 0 };
+					const beside = new Map<string, string>();
+					if (sync !== undefined) {
+						for await (const other of tx.rows(syncs, query(Syncs))) {
+							const folder = besideIn(sync.target, other.target);
+							if (folder !== undefined) beside.set(other.document, folder);
+						}
+					}
+					return { files: [...filesOf(archive, beside)], changes: sync?.changes ?? 0 };
 				}, ctx),
 			syncTo: ({ document, workspace, target }, ctx) =>
 				self.tx(async (tx) => {
@@ -516,6 +579,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.put(versions, { document, ...row });
 						tx.put(sources, { document, version: row.version, markdown });
 					}
+					putTextLinks(tx, document, archive.versions.at(-1)!.markdown);
 					let count = 0;
 					for (const { thread: name, on, log: entries } of archive.threads) {
 						const thread = importedId(count++, name);
@@ -554,7 +618,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 								asked: false,
 								summary: summaryOf(name),
 							};
-							tx.put(comments, { document, comment: id, row });
+							putComment(tx, document, row);
 						}
 					}
 					return null;
@@ -708,11 +772,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						asked: false,
 						version,
 					};
-					tx.put(comments, {
-						document,
-						comment,
-						row: { ...row, ...(await said(tx, document, person, says)), at: epochNow() },
-					});
+					putComment(tx, document, { ...row, ...(await said(tx, document, person, says)), at: epochNow() });
 					await countChange(tx, document);
 					return { thread, comment };
 				}, ctx),
@@ -742,15 +802,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						asked: false,
 						version,
 					};
-					tx.put(comments, {
-						document,
-						comment,
-						row: {
-							...row,
-							quote: oneLine(quote ?? ""),
-							...(await said(tx, document, person, says)),
-							at: epochNow(),
-						},
+					putComment(tx, document, {
+						...row,
+						quote: oneLine(quote ?? ""),
+						...(await said(tx, document, person, says)),
+						at: epochNow(),
 					});
 					await countChange(tx, document);
 					return { comment };
@@ -840,6 +896,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(waits, (r) => eq(r.document, document));
 					tx.deleteWhere(drafts, (r) => eq(r.document, document));
 					tx.deleteWhere(fixes, (r) => eq(r.document, document));
+					tx.deleteWhere(links, (r) => eq(r.document, document));
 					return null;
 				}, ctx),
 		};
@@ -910,6 +967,15 @@ const RETRIED: ReadonlySet<SyncProblem["why"]> = new Set(["unreachable", "push"]
 
 const samePlace = (a: SyncTarget, b: SyncTarget) =>
 	a.machine === b.machine && a.repository === b.repository && a.folder === b.folder && a.branch === b.branch;
+
+/** The folder of `other` when it is next to that of `here`. */
+function besideIn(here: SyncTarget, other: SyncTarget): string | undefined {
+	const [parent, folder] = [here.folder, other.folder].map((path) => path.split("/"));
+	const name = folder!.pop()!;
+	parent!.pop();
+	const isBeside = samePlace({ ...here, folder: parent!.join("/") }, { ...other, folder: folder!.join("/") });
+	return isBeside && here.folder !== other.folder ? name : undefined;
+}
 
 const LOST_CANVAS = "*A canvas was here. It wasn't saved with the discussion.*";
 

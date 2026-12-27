@@ -1,8 +1,8 @@
-import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { Button, IconButton, TextArea } from "@earendil-works/elanor-react";
 import { CloseIcon } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import type { Question } from "./contract.ts";
+import { Said } from "./doc-link.tsx";
 import { useFieldInView } from "./focus.ts";
 import styles from "./marginalia.module.css";
 import { type Asking, type Page, usePage } from "./page.ts";
@@ -51,7 +51,7 @@ export function AskBox({ asking }: { readonly asking: Asking }) {
 						<p className={styles.hint}>{t(waits.has(answer.answer) ? "waitsForApproval" : "reading")}</p>
 					) : (
 						<div className={styles.said}>
-							<Markdown breaks text={answer.body} />
+							<Said text={answer.body} />
 						</div>
 					)}
 					<div className={styles.acts}>

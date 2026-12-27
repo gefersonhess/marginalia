@@ -163,6 +163,17 @@ export const Sync = obj({
 });
 export type Sync = Static<typeof Sync>;
 
+/** A link to this document. `thread`: the one it is in, or null when it is in the text of `document`. */
+export const Backlink = obj({
+	document: ThingId,
+	name: str(),
+	thread: union([Id, nul()]),
+	before: str(),
+	words: str(),
+	after: str(),
+});
+export type Backlink = Static<typeof Backlink>;
+
 /** An agent's answer to one person's question, listed only for them until they post it. `body` is null while it is awaited. */
 export const Answer = obj({ answer: Id, question: str(), body: union([str(), nul()]) });
 export type Answer = Static<typeof Answer>;
@@ -240,7 +251,7 @@ export const ToolApproval = marginaliaPlugin.request("tool", {
 });
 
 export const DocumentKind = marginaliaPlugin.thing("document", {
-	version: 4,
+	version: 5,
 	make: { atLeast: editor },
 	/** `files`: a discussion saved in a repository, instead of a first text. */
 	input: obj({ markdown: opt(Markdown), files: opt(Files) }),
@@ -260,6 +271,8 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		source: method(obj({ version: opt(VersionNumber) }), obj({ version: VersionNumber, markdown: str() })),
 		/** The discussion as files for a repository. */
 		files: method(obj({}), Files),
+		/** The links to this document from others that the caller may read. */
+		linkedFrom: method(obj({}), arr(Backlink)),
 		/** `null` stops the syncing and leaves the files. */
 		syncTo: method(obj({ target: union([SyncTarget, nul()]) }), nul()),
 		/** `overwrite`: also over files that someone edited by hand. */
@@ -298,7 +311,19 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["versions", "threads", "places", "comments", "log", "sync", "waits", "drafters", "source", "files"],
+			gives: [
+				"versions",
+				"threads",
+				"places",
+				"comments",
+				"log",
+				"sync",
+				"waits",
+				"drafters",
+				"source",
+				"linkedFrom",
+				"files",
+			],
 			atLeast: viewer,
 		},
 		comment: {
@@ -343,3 +368,10 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 
 export type DocumentId = IdOf<typeof DocumentKind>;
 export const DocumentId = str<DocumentId>();
+
+/** Every document a person may open, the newest first. */
+export const AllDocuments = marginaliaPlugin.selection("all", {
+	kinds: [DocumentKind],
+	depth: "everything",
+	sort: [{ by: "madeAt", dir: "desc" }],
+});

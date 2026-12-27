@@ -57,6 +57,11 @@ The last two are close to a terminal on your machine. Admins have all three.
   where it can still be read and put back.
 - **Pending fixes.** An Editor selects words, presses **Fix** and writes better ones. The fixes wait on a list that all
   Editors share, until one of them publishes them together or takes them along with a revision.
+- **Links.** Type `[[` in a text or a comment to link another document, or paste what **Copy link** gives on a document or a
+  thread. **Linked from**, at the end of a document, lists what links to it with the words around each link, from
+  documents you may open.
+- **New documents from a thread.** **New document** in a comment's box makes one, for people who may make documents
+  in that place. The comment links to it, and it links back.
 - **Versions.** Everything published is a version. A thread stays with its words while most of them survive ("Text edited" shows
   the old ones). Once they are gone, a line at that place opens the thread with the old text, and the version menu opens
   every version with its threads. A comment made on another version than the one its thread started in names it, as in
