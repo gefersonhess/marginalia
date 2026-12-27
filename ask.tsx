@@ -128,7 +128,7 @@ function Posts({ asking, answer }: { readonly asking: Asking; readonly answer: s
 	const { level, side, quote } = asking;
 	const postIn = (to: string) =>
 		run(
-			(ctx) => comment.reply({ level: to, answer, ...(quote && { quote }) }, ctx),
+			(ctx) => comment.reply({ level: to, version: view.version, answer, ...(quote && { quote }) }, ctx),
 			() => set({ asking: null, ...(to === level ? {} : { sides: new Set(view.sides).add(to) }) }),
 		);
 	return (

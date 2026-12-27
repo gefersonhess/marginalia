@@ -30,6 +30,7 @@ import {
 	DocumentId,
 	Files,
 	LevelId,
+	LogEntry,
 	NewComment,
 	NewThread,
 	NewVersion,
@@ -48,18 +49,20 @@ import { Comparison, type Range } from "./words.ts";
 const Id = str({ min: 1 });
 const OfDocument = obj({ document: DocumentId });
 const OfLevel = obj({ document: DocumentId, level: LevelId });
+const BySummary = obj({ document: DocumentId, author: Author, level: LevelId, text: str() });
 /** `person`: whose answer a comment may post. */
 const By = { document: DocumentId, author: Author, person: opt(PersonId) };
 
 /** Every document's discussion. It checks no caller: the kind's ticks admitted them. */
 export const DiscussionStore = marginaliaPlugin.local("store", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		versions: queries(Version, { ofDocument: OfDocument }),
 		threads: queries(Thread, { ofDocument: OfDocument }),
 		places: queries(Place, { ofDocument: OfDocument }),
 		comments: queries(Comment, { ofDocument: OfDocument }),
+		log: queries(LogEntry, { ofDocument: OfDocument }),
 		answers: queries(Answer, { ofPerson: obj({ document: DocumentId, person: PersonId }) }),
 		create: method(obj({ document: DocumentId, markdown: str(), author: Author }), nul()),
 		restore: method(obj({ document: DocumentId, files: Files }), nul()),
@@ -70,12 +73,12 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		),
 		startThread: method(obj({ ...By, thread: NewThread }), obj({ thread: Id, comment: Id })),
 		reply: method(obj({ ...By, comment: NewComment }), obj({ comment: Id })),
-		resolve: method(obj({ document: DocumentId, level: LevelId, text: str() }), nul()),
-		reopen: method(OfLevel, nul()),
+		resolve: method(BySummary, nul()),
+		reopen: method(obj({ document: DocumentId, author: Author, level: LevelId }), nul()),
 		setAsked: method(obj({ document: DocumentId, comment: Id, asked: bool() }), Comment),
 		awaitSummary: method(OfLevel, nul()),
 		stopAwaiting: method(OfLevel, nul()),
-		fillSummary: method(obj({ document: DocumentId, level: LevelId, text: str() }), nul()),
+		fillSummary: method(BySummary, nul()),
 		addQuestion: method(obj({ document: DocumentId, person: PersonId, question: str() }), obj({ answer: Id })),
 		fillAnswer: method(obj({ document: DocumentId, answer: Id, body: str() }), nul()),
 		discard: method(obj({ document: DocumentId, person: PersonId, answer: Id }), nul()),
@@ -110,6 +113,12 @@ const Comments = evolveTable(CommentsV1, (t) =>
 	t.json("row", json(Comment, { version: 2, migrate: (old) => old as Comment })),
 );
 
+const Log = marginaliaPlugin.table("log", {
+	version: 1,
+	columns: { document: DocumentId, entry: str(), row: json(LogEntry, { version: 1 }) },
+	key: ["document", "entry"],
+});
+
 const Answers = marginaliaPlugin.table("answers", {
 	version: 1,
 	columns: { document: DocumentId, answer: str(), person: PersonId, row: json(Answer, { version: 1 }) },
@@ -126,6 +135,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const threads = self.table(Threads);
 		const places = self.table(Places);
 		const comments = self.table(Comments);
+		const log = self.table(Log);
 		const answers = self.table(Answers);
 
 		const placesOf = ({ document }: { readonly document: DocumentId }) =>
@@ -169,6 +179,23 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const setSummary = (tx: Tx, document: DocumentId, level: Thread | Comment, summary: Summary) => {
 			if (!("comment" in level)) tx.update(threads, { document, thread: level.thread }, { summary });
 			else tx.update(comments, { document, comment: level.comment }, { row: { ...level, summary } });
+		};
+
+		const record = (
+			tx: Tx,
+			document: DocumentId,
+			{ thread, ...of }: Thread | Comment,
+			what: Pick<LogEntry, "type" | "author" | "summary">,
+		) => {
+			const entry = uuidv7();
+			const level = "comment" in of ? of.comment : thread;
+			tx.put(log, { document, entry, row: { entry, thread, level, ...what, at: epochNow() } });
+		};
+
+		const reopened = (tx: Tx, document: DocumentId, level: Thread | Comment, author: Author) => {
+			if (level.summary === null) return;
+			setSummary(tx, document, level, null);
+			record(tx, document, level, { type: "reopen", author, summary: "" });
 		};
 
 		/** What a comment says: its words, or the answer `person` posts, which leaves their answers. */
@@ -216,6 +243,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						query(Comments)
 							.where((r) => eq(r.document, document))
 							.orderBy((r) => r.comment, "asc"),
+				},
+			),
+			log: self.queries(
+				log,
+				{ map: ({ row }) => row },
+				{
+					// The key: the document fixed, then `entry`, whose ids rise with time.
+					ofDocument: ({ document }) =>
+						query(Log)
+							.where((r) => eq(r.document, document))
+							.orderBy((r) => r.entry, "asc"),
 				},
 			),
 			answers: self.queries(
@@ -319,6 +357,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						quote: "",
 						summary: null,
 						asked: false,
+						version,
 					};
 					tx.put(comments, {
 						document,
@@ -327,8 +366,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					});
 					return { thread, comment };
 				}, ctx),
-			reply: ({ document, author, person, comment: { level, replyTo, quote, ...says } }, ctx) =>
+			reply: ({ document, author, person, comment: { level, version, replyTo, quote, ...says } }, ctx) =>
 				self.tx(async (tx) => {
+					if ((await tx.get(versions, { document, version })) === undefined) throw gone(`version ${version}`);
 					if (replyTo !== undefined) {
 						const target = await tx.get(comments, { document, comment: replyTo });
 						if (target === undefined) throw gone(replyTo);
@@ -339,10 +379,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						}
 					}
 					const levels = await chain(tx, document, level);
-					for (const each of levels) if (each.summary !== null) setSummary(tx, document, each, null);
+					for (const each of levels) reopened(tx, document, each, author);
 					const comment = uuidv7();
 					const { thread } = levels[0]!;
-					const row = { comment, thread, level, replyTo: replyTo ?? null, author, summary: null, asked: false };
+					const row = {
+						comment,
+						thread,
+						level,
+						replyTo: replyTo ?? null,
+						author,
+						summary: null,
+						asked: false,
+						version,
+					};
 					tx.put(comments, {
 						document,
 						comment,
@@ -356,15 +405,19 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					return { comment };
 				}, ctx),
 
-			resolve: ({ document, level, text }, ctx) =>
+			resolve: ({ document, author, level, text }, ctx) =>
 				self.tx(async (tx) => {
-					const summary = { text: text.trim(), waiting: false };
-					setSummary(tx, document, await levelOf(tx, document, level), summary);
+					const found = await levelOf(tx, document, level);
+					const summary = text.trim();
+					const isResolved = found.summary !== null;
+					if (isResolved && summary === "") return null;
+					setSummary(tx, document, found, { text: summary, waiting: false });
+					record(tx, document, found, { type: isResolved ? "summary" : "resolve", author, summary });
 					return null;
 				}, ctx),
-			reopen: ({ document, level }, ctx) =>
+			reopen: ({ document, author, level }, ctx) =>
 				self.tx(async (tx) => {
-					setSummary(tx, document, await levelOf(tx, document, level), null);
+					reopened(tx, document, await levelOf(tx, document, level), author);
 					return null;
 				}, ctx),
 			setAsked: ({ document, comment, asked }, ctx) =>
@@ -388,11 +441,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (found.summary !== null) setSummary(tx, document, found, { ...found.summary, waiting: false });
 					return null;
 				}, ctx),
-			fillSummary: ({ document, level, text }, ctx) =>
+			fillSummary: ({ document, author, level, text }, ctx) =>
 				self.tx(async (tx) => {
 					const found = await levelOf(tx, document, level);
 					if (found.summary === null || !found.summary.waiting) throw notResolved(level);
-					setSummary(tx, document, found, { text: words(text), waiting: false });
+					const summary = words(text);
+					setSummary(tx, document, found, { text: summary, waiting: false });
+					record(tx, document, found, { type: "summary", author, summary });
 					return null;
 				}, ctx),
 
@@ -427,6 +482,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(threads, (r) => eq(r.document, document));
 					tx.deleteWhere(places, (r) => eq(r.document, document));
 					tx.deleteWhere(comments, (r) => eq(r.document, document));
+					tx.deleteWhere(log, (r) => eq(r.document, document));
 					tx.deleteWhere(answers, (r) => eq(r.document, document));
 					return null;
 				}, ctx),

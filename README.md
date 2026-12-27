@@ -39,7 +39,8 @@ it.
 - **Diagrams.** Mermaid works in the document and in comments.
 - **Versions.** Every save is a version. A thread stays with its words while most of them survive ("Text edited" shows
   the old ones). Once they are gone, a line at that place opens the thread with the old text, and the version menu opens
-  every version with its threads.
+  every version with its threads. A comment made on another version than the one its thread started in names it, as in
+  "Maya, on version 3".
 
 ## Keep a discussion in a repository
 

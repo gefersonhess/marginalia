@@ -173,8 +173,8 @@ log:
 - `selected_text`, `author`, `timestamp` and `text` are named as in [Sidemark](https://sidemark.org/specification.html). The
   format isn't Sidemark's: that has no side threads with a summary of their own.
 
-Marginalia keeps only the newest summary of a thread today, not who resolved or reopened it and when. It has to record that
-first. Threads resolved before then have a `resolve` entry without an author or a time.
+Marginalia records these entries, and the version of each comment (Built). Threads resolved before it did, or imported from
+Markdown, have a `resolve` entry without an author or a time.
 
 These fields are there only when they apply:
 
@@ -188,7 +188,8 @@ These fields are there only when they apply:
 | `agent: true` | any entry | the agent wrote it itself. A person may be called "Agent" too |
 | `canvas` | a comment | the ID of the canvas shown in it |
 
-Marginalia shows a comment's version, as in "Maya, on version 3", only when it isn't the one the thread started in.
+Marginalia shows a comment's version, as in "Maya, on version 3", only when it isn't the one the thread started in
+(Built).
 
 Drawings on canvases and the agent's private answers are not in the files. An import leaves a note where a canvas was.
 Apart from canvases, exporting an imported discussion gives the same thread files again.
@@ -281,7 +282,7 @@ If 2, 3, 4 or 5 doesn't work, asking stays limited to people who may send in the
 ## Order of work
 
 1. Record who resolved or reopened a thread, and when, and which version a comment's author was reading. Neither can be filled
-   in afterwards.
+   in afterwards. (Built)
 2. The YAML files and both `README.md` files, with **Sync now** to a folder. They replace the Markdown export and its example,
    and 0.3.0 can be released after this.
 3. Syncing by itself.

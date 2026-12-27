@@ -45,13 +45,15 @@ export default defineFacet((host) => {
 				threads: () => self.list("threads", [[store.threads.ofDocument, { document }]]).value,
 				places: () => self.list("places", [[store.places.ofDocument, { document }]]).value,
 				comments: () => self.list("comments", [[store.comments.ofDocument, { document }]]).value,
+				log: () => self.list("log", [[store.log.ofDocument, { document }]]).value,
 				answers: () =>
 					self.list("answers", [[store.answers.ofPerson, { document, person: ownerOf(caller) }]]).value,
 				source: (args, ctx) => store.source({ document, ...args }, ctx),
 				startThread: (thread, ctx) => store.startThread({ document, ...by(ctx), thread }, ctx),
 				reply: (comment, ctx) => store.reply({ document, ...by(ctx), comment }, ctx),
-				resolve: ({ level, summary }, ctx) => store.resolve({ document, level, text: summary ?? "" }, ctx),
-				reopen: ({ level }, ctx) => store.reopen({ document, level }, ctx),
+				resolve: ({ level, summary }, ctx) =>
+					store.resolve({ document, author: by(ctx).author, level, text: summary ?? "" }, ctx),
+				reopen: ({ level }, ctx) => store.reopen({ document, author: by(ctx).author, level }, ctx),
 				requestSummary: ({ level }, ctx) => askSummary(level, ctx),
 				callAgent: async ({ comment }, ctx) => {
 					const { level, body } = await store.setAsked({ document, comment, asked: true }, ctx);
@@ -83,7 +85,8 @@ export default defineFacet((host) => {
 				discard: ({ answer }, ctx) => store.discard({ document, person: asking(ctx), answer }, ctx),
 				save: (draft, ctx) => store.save({ document, author: by(ctx).author, draft }, ctx),
 				fillAnswer: (args, ctx) => store.fillAnswer({ document, ...args }, ctx),
-				fillSummary: ({ level, summary }, ctx) => store.fillSummary({ document, level, text: summary }, ctx),
+				fillSummary: ({ level, summary }, ctx) =>
+					store.fillSummary({ document, author: by(ctx).author, level, text: summary }, ctx),
 			};
 		},
 		making: async ({ thing: document, input, by: maker }, ctx) => {

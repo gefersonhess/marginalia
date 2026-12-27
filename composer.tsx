@@ -36,7 +36,7 @@ export function Composer({ heading, action, thread, after }: Props) {
 				const name = t("canvasOn", on).slice(0, NAME_MAX);
 				const canvas = hasCanvas && (await makeIn(workspace, BoardKind, { name, input: {} }, ctx)).thing;
 				const says = { ...(body.trim() && { body }), ...(canvas && { attached: canvas }) };
-				if (starting === null) return comment.reply({ ...writing!, ...says }, ctx);
+				if (starting === null) return comment.reply({ ...writing!, version, ...says }, ctx);
 				return comment.startThread({ version, start: starting.start, end: starting.end, ...says }, ctx);
 			},
 			(made: { readonly comment: string; readonly thread?: string }) => {

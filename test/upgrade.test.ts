@@ -84,8 +84,9 @@ const OldStore = marginaliaPlugin.local("store", {
 
 const at = Date.parse("2026-12-14T09:12:00Z") as EpochMs;
 const maya = { kind: "person", name: "Maya" } as const;
+const COMMENT = "01900000-0000-7000-8000-000000000001";
 const asked = {
-	comment: "c1",
+	comment: COMMENT,
 	thread: "t1",
 	level: "t1",
 	replyTo: null,
@@ -111,7 +112,7 @@ const oldServer = defineFacet((host) => {
 					tx.put(versions, { document, version: 1, author: maya, note: "", at });
 					tx.put(sources, { document, version: 1, markdown: "Retry three times." });
 					tx.put(threads, { document, thread: "t1", summary: { text: "Five.", waiting: false } });
-					tx.put(comments, { document, comment: "c1", row: asked });
+					tx.put(comments, { document, comment: COMMENT, row: asked });
 					return null;
 				}, ctx),
 		};
@@ -151,6 +152,20 @@ it("opens a discussion that 0.2.0 stored, and goes on from there", async () => {
 				{ version: 1, author: maya, note: "", at },
 			]);
 			assert.deepEqual(await comments(), [asked]);
+			const ben = { kind: "person", name: "Ben" } as const;
+			await store.reply({ document, author: ben, comment: { level: "t1", version: 1, body: "Is it?" } }, context);
+			assert.deepEqual(
+				(await comments()).map(({ body, version }) => [body, version]),
+				[
+					["Three is few.", undefined],
+					["Is it?", 1],
+				],
+			);
+			const { items: log } = await store.log.ofDocument.page({ document }, 10, context);
+			assert.deepEqual(
+				log.map(({ type, author }) => [type, author.name]),
+				[["reopen", "Ben"]],
+			);
 		});
 	} finally {
 		await rm(folder, { recursive: true, force: true });

@@ -76,6 +76,10 @@ export class Discussion {
 		return this.#placesOf(thread).find((place) => place.version === version);
 	}
 
+	startedIn(thread: string): number {
+		return this.#placesOf(thread)[0]!.version;
+	}
+
 	/** The newest place up to `version` that still has the words. */
 	lastSeen(thread: string, version: number): Found {
 		return this.#seen(thread, version).at(-1)!;
