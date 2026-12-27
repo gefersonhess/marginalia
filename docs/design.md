@@ -60,6 +60,17 @@ mark and count as revisions.
 
 If a small fix changes words a thread is on, Marginalia suggests a revision instead.
 
+### Pending fixes (Planned)
+
+A typo doesn't need a version of its own. **Pending fixes** is one list per document, which every Editor sees and can add to.
+A larger rewrite stays in the Editor's own draft, which only they see.
+
+- A fix shows the old and the new words and who made it. Any Editor can take one off the list.
+- Any Editor can publish the list as one small fix. Whoever publishes a revision can take the fixes along.
+- The version's note names the people whose fixes are in it.
+- If the text under a fix changed meanwhile, the fix says so and stays out until an Editor redoes or removes it.
+- Everyone else sees the published text only.
+
 ### Reviewing the threads (Planned)
 
 Before a revision goes out, the Editor sees every thread with a suggestion:
@@ -124,12 +135,14 @@ log:
     type: comment
     author: Maya
     timestamp: 2026-12-14T09:12:00Z
+    version: 1
     text: Three is too few for email.
   - id: c4d81e6620fa
     type: comment
     in: 1f0c5a7be913
     author: Omar
     timestamp: 2026-12-14T09:20:00Z
+    version: 1
     text: How long was the last outage?
   - id: 7be2904fd13a
     type: comment
@@ -139,6 +152,7 @@ log:
     author: Maya
     timestamp: 2026-12-14T09:31:00Z
     question: How long was the email outage in November?
+    version: 2
     text: Two hours, says the incident report.
   - id: 90ab37d5e2c8
     type: resolve
@@ -167,11 +181,14 @@ These fields are there only when they apply:
 | Field | On | Says |
 |---|---|---|
 | `diagram: true` | the thread | it is on a whole diagram, whose source is the `selected_text` |
+| `version` | a comment | the version its author was reading; comments from before this was recorded have none |
 | `reply_to` | a comment | the comment it answers, on the same level |
 | `quote` | a comment | the words it picks out of the comment it answers, or of the one whose side thread it is in |
 | `question` | a comment | the `text` is the agent's answer to this question, and `author` is who posted it |
 | `agent: true` | any entry | the agent wrote it itself. A person may be called "Agent" too |
 | `canvas` | a comment | the ID of the canvas shown in it |
+
+Marginalia shows a comment's version, as in "Maya, on version 3", only when it isn't the one the thread started in.
 
 Drawings on canvases and the agent's private answers are not in the files. An import leaves a note where a canvas was.
 Apart from canvases, exporting an imported discussion gives the same thread files again.
@@ -204,7 +221,7 @@ The roles are Pi Roam's, given in **Share** to a person, a group or through an i
 |---|---|---|
 | Viewer | read the text, threads, summaries and old versions | read removed threads |
 | Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases | |
-| Editor | change the text, add canvases | drafts, publishing, removing threads and putting them back, **Sync now** |
+| Editor | change the text, add canvases | drafts, pending fixes, publishing, removing threads and putting them back, **Sync now** |
 | Admin | share the document | choose where it syncs, turn on pushing |
 
 The agent comments, resolves and changes the text only when a person asks. The same will hold for publishing and removing.
@@ -263,17 +280,16 @@ If 2, 3, 4 or 5 doesn't work, asking stays limited to people who may send in the
 
 ## Order of work
 
-1. Record who resolved or reopened a thread, and when.
+1. Record who resolved or reopened a thread, and when, and which version a comment's author was reading. Neither can be filled
+   in afterwards.
 2. The YAML files and both `README.md` files, with **Sync now** to a folder. They replace the Markdown export and its example,
    and 0.3.0 can be released after this.
 3. Syncing by itself.
 4. Syncing to a branch, with pushing.
 5. Asking the agent with approval, and the three permissions.
-6. Drafts, publishing, the review and removed threads.
+6. Drafts, pending fixes, publishing, the review and removed threads.
 
 ## Still open
 
 - Whether a document may live elsewhere in the repository, such as `docs/rfcs/job-queue.md`, instead of `document.md` in its
-  discussion's folder.
-- Whether an Editor can share a draft for comments before publishing it.
-- Whether a comment shows the version its author was reading.
+  discussion's folder. This waits: an optional path in `discussion.yaml` can be added later without changing the other files.
