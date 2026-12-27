@@ -1,6 +1,7 @@
 import {
 	arr,
 	bool,
+	EpochMs,
 	epochNow,
 	eq,
 	evolveTable,
@@ -20,9 +21,19 @@ import {
 	type Static,
 	str,
 	type Tx,
+	union,
 	uuidv7,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { type Archive, ArchiveError, type ArchiveFile, archiveOf } from "./archive.ts";
+import {
+	type Archive,
+	ArchiveError,
+	type ArchiveFile,
+	archiveFrom,
+	archiveOf,
+	filesOf,
+	summariesIn,
+} from "./archive.ts";
 import {
 	Answer,
 	Author,
@@ -36,6 +47,9 @@ import {
 	NewVersion,
 	Place,
 	Summary,
+	Sync,
+	SyncProblem,
+	SyncTarget,
 	Thread,
 	Version,
 	VersionNumber,
@@ -53,6 +67,8 @@ const BySummary = obj({ document: DocumentId, author: Author, level: LevelId, te
 /** `person`: whose answer a comment may post. */
 const By = { document: DocumentId, author: Author, person: opt(PersonId) };
 
+const Hashes = arr(obj({ path: str(), hash: str() }));
+
 /** Every document's discussion. It checks no caller: the kind's ticks admitted them. */
 export const DiscussionStore = marginaliaPlugin.local("store", {
 	version: 2,
@@ -64,6 +80,23 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		comments: queries(Comment, { ofDocument: OfDocument }),
 		log: queries(LogEntry, { ofDocument: OfDocument }),
 		answers: queries(Answer, { ofPerson: obj({ document: DocumentId, person: PersonId }) }),
+		syncs: queries(Sync, { ofDocument: OfDocument }),
+		files: method(obj({ document: DocumentId, name: str() }), obj({ files: Files, changes: int() })),
+		syncTo: method(obj({ document: DocumentId, workspace: WorkspaceId, target: union([SyncTarget, nul()]) }), nul()),
+		/** The target with the files as the last sync wrote them. */
+		syncOf: method(
+			OfDocument,
+			union([obj({ workspace: WorkspaceId, target: SyncTarget, changes: int(), written: Hashes }), nul()]),
+		),
+		/** `changes`: how many of them the files had. */
+		synced: method(obj({ document: DocumentId, target: SyncTarget, changes: int(), written: Hashes }), nul()),
+		/** The next try waits for ten more minutes. `written`: what it wrote before it stopped. */
+		syncFailed: method(
+			obj({ document: DocumentId, target: SyncTarget, problem: SyncProblem, written: opt(Hashes) }),
+			nul(),
+		),
+		/** Documents with changes, the last of them by `before`, whose sync doesn't wait for a person. */
+		dueSyncs: method(obj({ before: EpochMs }), arr(DocumentId)),
 		create: method(obj({ document: DocumentId, markdown: str(), author: Author }), nul()),
 		restore: method(obj({ document: DocumentId, files: Files }), nul()),
 		save: method(obj({ document: DocumentId, author: Author, draft: NewVersion }), obj({ version: VersionNumber })),
@@ -119,6 +152,21 @@ const Log = marginaliaPlugin.table("log", {
 	key: ["document", "entry"],
 });
 
+const Syncs = marginaliaPlugin.table("syncs", {
+	version: 1,
+	columns: {
+		document: DocumentId,
+		workspace: WorkspaceId,
+		target: json(SyncTarget, { version: 1 }),
+		changes: int(),
+		changedAt: EpochMs,
+		at: opt(EpochMs),
+		problem: opt(json(SyncProblem, { version: 1 })),
+		written: json(Hashes, { version: 1 }),
+	},
+	key: ["document"],
+});
+
 const Answers = marginaliaPlugin.table("answers", {
 	version: 1,
 	columns: { document: DocumentId, answer: str(), person: PersonId, row: json(Answer, { version: 1 }) },
@@ -136,6 +184,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const places = self.table(Places);
 		const comments = self.table(Comments);
 		const log = self.table(Log);
+		const syncs = self.table(Syncs);
 		const answers = self.table(Answers);
 
 		const placesOf = ({ document }: { readonly document: DocumentId }) =>
@@ -143,6 +192,23 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				.where((r) => eq(r.document, document))
 				.orderBy((r) => r.thread, "asc")
 				.orderBy((r) => r.version, "asc");
+
+		const versionsOf = ({ document }: { readonly document: DocumentId }) =>
+			query(Versions)
+				.where((r) => eq(r.document, document))
+				.orderBy((r) => r.version, "asc");
+		const threadsOf = ({ document }: { readonly document: DocumentId }) =>
+			query(Threads)
+				.where((r) => eq(r.document, document))
+				.orderBy((r) => r.thread, "asc");
+		const commentsOf = ({ document }: { readonly document: DocumentId }) =>
+			query(Comments)
+				.where((r) => eq(r.document, document))
+				.orderBy((r) => r.comment, "asc");
+		const logOf = ({ document }: { readonly document: DocumentId }) =>
+			query(Log)
+				.where((r) => eq(r.document, document))
+				.orderBy((r) => r.entry, "asc");
 
 		const latest = async (tx: Tx, document: DocumentId): Promise<number> => {
 			const newest = query(Versions)
@@ -155,6 +221,11 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			const row = await tx.get(sources, { document, version });
 			if (row === undefined) throw gone(`version ${version}`);
 			return row.markdown;
+		};
+
+		const countChange = async (tx: Tx, document: DocumentId) => {
+			const sync = await tx.get(syncs, { document });
+			if (sync !== undefined) tx.update(syncs, { document }, { changes: sync.changes + 1, changedAt: epochNow() });
 		};
 
 		const putVersion = (tx: Tx, document: DocumentId, version: number, markdown: string, by: Author, note = "") => {
@@ -181,7 +252,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			else tx.update(comments, { document, comment: level.comment }, { row: { ...level, summary } });
 		};
 
-		const record = (
+		const record = async (
 			tx: Tx,
 			document: DocumentId,
 			{ thread, ...of }: Thread | Comment,
@@ -190,12 +261,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			const entry = uuidv7();
 			const level = "comment" in of ? of.comment : thread;
 			tx.put(log, { document, entry, row: { entry, thread, level, ...what, at: epochNow() } });
+			await countChange(tx, document);
 		};
 
-		const reopened = (tx: Tx, document: DocumentId, level: Thread | Comment, author: Author) => {
+		const reopened = async (tx: Tx, document: DocumentId, level: Thread | Comment, author: Author) => {
 			if (level.summary === null) return;
 			setSummary(tx, document, level, null);
-			record(tx, document, level, { type: "reopen", author, summary: "" });
+			await record(tx, document, level, { type: "reopen", author, summary: "" });
 		};
 
 		/** What a comment says: its words, or the answer `person` posts, which leaves their answers. */
@@ -215,10 +287,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{ map: ({ document: _, ...row }) => row },
 				{
 					// The key: the document fixed, then `version`.
-					ofDocument: ({ document }) =>
-						query(Versions)
-							.where((r) => eq(r.document, document))
-							.orderBy((r) => r.version, "asc"),
+					ofDocument: versionsOf,
 				},
 			),
 			threads: self.queries(
@@ -226,10 +295,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{ map: ({ document: _, ...row }) => row },
 				{
 					// The key: the document fixed, then `thread`, whose ids rise with time.
-					ofDocument: ({ document }) =>
-						query(Threads)
-							.where((r) => eq(r.document, document))
-							.orderBy((r) => r.thread, "asc"),
+					ofDocument: threadsOf,
 				},
 			),
 			// The key: the document fixed, then `thread` and `version`.
@@ -239,10 +305,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{ map: ({ row }) => row },
 				{
 					// The key: the document fixed, then `comment`, whose ids rise with time.
-					ofDocument: ({ document }) =>
-						query(Comments)
-							.where((r) => eq(r.document, document))
-							.orderBy((r) => r.comment, "asc"),
+					ofDocument: commentsOf,
 				},
 			),
 			log: self.queries(
@@ -250,11 +313,20 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{ map: ({ row }) => row },
 				{
 					// The key: the document fixed, then `entry`, whose ids rise with time.
-					ofDocument: ({ document }) =>
-						query(Log)
-							.where((r) => eq(r.document, document))
-							.orderBy((r) => r.entry, "asc"),
+					ofDocument: logOf,
 				},
+			),
+			syncs: self.queries(
+				syncs,
+				{
+					map: ({ target, changes, at, problem }) => ({
+						to: target,
+						changes,
+						at: at ?? null,
+						problem: problem ?? null,
+					}),
+				},
+				{ ofDocument: ({ document }) => query(Syncs).where((r) => eq(r.document, document)) },
 			),
 			answers: self.queries(
 				answers,
@@ -269,6 +341,90 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				},
 			),
 
+			files: ({ document, name }, ctx) =>
+				self.tx(async (tx) => {
+					const rowsOf = async <T>(rows: AsyncIterable<T>) => {
+						const all: T[] = [];
+						for await (const row of rows) all.push(row);
+						return all;
+					};
+					const texts = new Map(
+						(
+							await rowsOf(
+								tx.rows(
+									sources,
+									query(Sources).where((r) => eq(r.document, document)),
+								),
+							)
+						).map(({ version, markdown }) => [version, markdown]),
+					);
+					const archive = archiveFrom(
+						{
+							document,
+							name,
+							versions: (await rowsOf(tx.rows(versions, versionsOf({ document })))).map(
+								({ document: _, ...row }) => ({ ...row, markdown: texts.get(row.version)! }),
+							),
+						},
+						{
+							threads: await rowsOf(tx.rows(threads, threadsOf({ document }))),
+							places: (await rowsOf(tx.rows(places, placesOf({ document })))).map(({ place }) => place),
+							comments: (await rowsOf(tx.rows(comments, commentsOf({ document })))).map(({ row }) => row),
+							log: (await rowsOf(tx.rows(log, logOf({ document })))).map(({ row }) => row),
+						},
+					);
+					const sync = await tx.get(syncs, { document });
+					return { files: [...filesOf(archive)], changes: sync?.changes ?? 0 };
+				}, ctx),
+			syncTo: ({ document, workspace, target }, ctx) =>
+				self.tx(async (tx) => {
+					const sync = await tx.get(syncs, { document });
+					if (target === null) {
+						if (sync !== undefined) tx.delete(syncs, { document });
+						return null;
+					}
+					const isSamePlace = sync !== undefined && samePlace(sync.target, target);
+					tx.put(syncs, {
+						document,
+						workspace,
+						target,
+						changes: isSamePlace ? sync.changes : 1,
+						changedAt: epochNow(),
+						written: isSamePlace ? sync.written : [],
+						...(isSamePlace && sync.at !== undefined ? { at: sync.at } : {}),
+					});
+					return null;
+				}, ctx),
+			syncOf: ({ document }, ctx) =>
+				self.tx(async (tx) => {
+					const sync = await tx.get(syncs, { document });
+					if (sync === undefined) return null;
+					const { workspace, target, changes, written } = sync;
+					return { workspace, target, changes, written };
+				}, ctx),
+			synced: ({ document, target, changes, written }, ctx) =>
+				self.tx(async (tx) => {
+					const sync = await tx.get(syncs, { document });
+					if (sync === undefined || !samePlace(sync.target, target)) return null;
+					const { at: _, problem: __, ...row } = sync;
+					tx.put(syncs, { ...row, changes: sync.changes - changes, written, at: epochNow() });
+					return null;
+				}, ctx),
+			syncFailed: ({ document, target, ...what }, ctx) =>
+				self.tx(async (tx) => {
+					const sync = await tx.get(syncs, { document });
+					if (sync !== undefined && samePlace(sync.target, target))
+						tx.update(syncs, { document }, { ...what, changedAt: epochNow() });
+					return null;
+				}, ctx),
+			dueSyncs: ({ before }, ctx) =>
+				self.tx(async (tx) => {
+					const due: DocumentId[] = [];
+					for await (const { document, changes, changedAt, problem } of tx.rows(syncs, query(Syncs)))
+						if (changes > 0 && changedAt <= before && (problem === undefined || RETRIED.has(problem.why)))
+							due.push(document);
+					return due;
+				}, ctx),
 			create: ({ document, markdown, author }, ctx) =>
 				self.tx(async (tx) => {
 					if ((await latest(tx, document)) === 0) putVersion(tx, document, 1, markdown, author);
@@ -285,19 +441,42 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						tx.put(sources, { document, version: row.version, markdown });
 					}
 					let count = 0;
-					for (const { thread: name, on, summary, comments: rows } of archive.threads) {
+					for (const { thread: name, on, log: entries } of archive.threads) {
 						const thread = importedId(count++, name);
 						const ids = new Map([[name, thread]]);
-						for (const { comment } of rows) ids.set(comment, importedId(count++, comment));
-						tx.put(threads, { document, thread, summary });
+						for (const { id } of entries) ids.set(id, importedId(count++, id));
+						const summaries = summariesIn(entries);
+						const summaryOf = (level: string): Summary =>
+							summaries.has(level) ? { text: summaries.get(level)!, waiting: false } : null;
+						tx.put(threads, { document, thread, summary: summaryOf(name) });
 						const first = placeAt(texts.get(on.version)!, thread, on.version, on);
 						for (const place of placesFrom(first, texts, compare)) putPlace(tx, document, place);
-						for (const { attached, body, ...row } of rows) {
-							const comment = ids.get(row.comment)!;
-							const replyTo = row.replyTo && ids.get(row.replyTo)!;
-							const text = attached === null ? body : `${body}\n\n${LOST_CANVAS}`.trim();
-							const kept = { ...row, comment, thread, level: ids.get(row.level)!, replyTo, body: text };
-							tx.put(comments, { document, comment, row: { ...kept, attached: null, asked: false } });
+						for (const entry of entries) {
+							const id = ids.get(entry.id)!;
+							const level = ids.get(entry.level)!;
+							if (entry.type !== "comment") {
+								const { type, author, at, summary } = entry;
+								if (author === undefined || at === undefined) continue;
+								tx.put(log, {
+									document,
+									entry: id,
+									row: { entry: id, thread, level, type, author, summary, at },
+								});
+								continue;
+							}
+							const { type: _, id: name, attached, body, ...said } = entry;
+							const row = {
+								...said,
+								comment: id,
+								thread,
+								level,
+								replyTo: said.replyTo && ids.get(said.replyTo)!,
+								body: attached === null ? body : `${body}\n\n${LOST_CANVAS}`.trim(),
+								attached: null,
+								asked: false,
+								summary: summaryOf(name),
+							};
+							tx.put(comments, { document, comment: id, row });
 						}
 					}
 					return null;
@@ -317,6 +496,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					}
 					const version = newest + 1;
 					putVersion(tx, document, version, markdown, author, note);
+					await countChange(tx, document);
 					const lastSeen = new Map<string, Place>();
 					for await (const { place } of tx.rows(places, placesOf({ document })))
 						if (place.quote !== null) lastSeen.set(place.thread, place);
@@ -364,6 +544,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						comment,
 						row: { ...row, ...(await said(tx, document, person, says)), at: epochNow() },
 					});
+					await countChange(tx, document);
 					return { thread, comment };
 				}, ctx),
 			reply: ({ document, author, person, comment: { level, version, replyTo, quote, ...says } }, ctx) =>
@@ -379,7 +560,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						}
 					}
 					const levels = await chain(tx, document, level);
-					for (const each of levels) reopened(tx, document, each, author);
+					for (const each of levels) await reopened(tx, document, each, author);
 					const comment = uuidv7();
 					const { thread } = levels[0]!;
 					const row = {
@@ -402,6 +583,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							at: epochNow(),
 						},
 					});
+					await countChange(tx, document);
 					return { comment };
 				}, ctx),
 
@@ -412,12 +594,12 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					const isResolved = found.summary !== null;
 					if (isResolved && summary === "") return null;
 					setSummary(tx, document, found, { text: summary, waiting: false });
-					record(tx, document, found, { type: isResolved ? "summary" : "resolve", author, summary });
+					await record(tx, document, found, { type: isResolved ? "summary" : "resolve", author, summary });
 					return null;
 				}, ctx),
 			reopen: ({ document, author, level }, ctx) =>
 				self.tx(async (tx) => {
-					reopened(tx, document, await levelOf(tx, document, level), author);
+					await reopened(tx, document, await levelOf(tx, document, level), author);
 					return null;
 				}, ctx),
 			setAsked: ({ document, comment, asked }, ctx) =>
@@ -447,7 +629,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					if (found.summary === null || !found.summary.waiting) throw notResolved(level);
 					const summary = words(text);
 					setSummary(tx, document, found, { text: summary, waiting: false });
-					record(tx, document, found, { type: "summary", author, summary });
+					await record(tx, document, found, { type: "summary", author, summary });
 					return null;
 				}, ctx),
 
@@ -482,6 +664,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(threads, (r) => eq(r.document, document));
 					tx.deleteWhere(places, (r) => eq(r.document, document));
 					tx.deleteWhere(comments, (r) => eq(r.document, document));
+					tx.deleteWhere(syncs, (r) => eq(r.document, document));
 					tx.deleteWhere(log, (r) => eq(r.document, document));
 					tx.deleteWhere(answers, (r) => eq(r.document, document));
 					return null;
@@ -542,6 +725,12 @@ function* placesFrom(first: Place, texts: Texts, compare: Compare): Generator<Pl
 		if (place.quote !== null) last = place;
 	}
 }
+
+/** What passes without a person: a machine that is off, a remote that is down. */
+const RETRIED: ReadonlySet<SyncProblem["why"]> = new Set(["unreachable", "push"]);
+
+const samePlace = (a: SyncTarget, b: SyncTarget) =>
+	a.machine === b.machine && a.repository === b.repository && a.folder === b.folder && a.branch === b.branch;
 
 const LOST_CANVAS = "*A canvas was here. It wasn't saved with the discussion.*";
 

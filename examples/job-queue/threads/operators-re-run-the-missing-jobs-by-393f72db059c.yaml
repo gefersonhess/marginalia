@@ -1,0 +1,29 @@
+thread: 393f72db059c
+selected_text: operators re-run the missing jobs by hand
+position: 125-166
+started_in: 1
+status: resolved
+log:
+  - id: 20f95d2ee2eb
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T09:24:00Z
+    version: 1
+    text: How often does this happen? I'd put a number here.
+  - id: 613bb9cbfb65
+    type: comment
+    author: Omar
+    timestamp: 2026-12-14T09:34:00Z
+    version: 1
+    text: Eleven deploys last month lost at least one job.
+  - id: 64077cb039db
+    type: comment
+    author: Ana
+    timestamp: 2026-12-14T09:42:00Z
+    version: 1
+    text: Added in version 3.
+  - id: 5bf067dbb43a
+    type: resolve
+    author: Ana
+    timestamp: 2026-12-14T09:45:00Z
+    summary: It happened on eleven deploys last month. The number is in the text now.

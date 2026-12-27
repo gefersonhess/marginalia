@@ -1,0 +1,110 @@
+thread: eab87a929d92
+selected_text: retry three times
+position: 595-612
+started_in: 1
+status: resolved
+log:
+  - id: 159dd3869947
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T11:31:00Z
+    version: 1
+    text: Three is very few when a provider is down for an hour.
+  - id: 3f4b914a75fd
+    type: comment
+    in: 159dd3869947
+    author: Omar
+    timestamp: 2026-12-14T11:43:00Z
+    version: 1
+    text: Billing can't retry freely, it could charge twice.
+  - id: 2879106962b5
+    type: comment
+    in: 159dd3869947
+    author: Maya
+    timestamp: 2026-12-14T11:50:00Z
+    version: 1
+    text: Then two attempts, and someone gets an alert.
+  - id: 2d343bddfa45
+    type: comment
+    in: 3f4b914a75fd
+    author: Ana
+    timestamp: 2026-12-14T12:01:00Z
+    version: 1
+    text: Doesn't the idempotency key already prevent that?
+  - id: "7e7069389045"
+    type: comment
+    in: 3f4b914a75fd
+    author: Omar
+    timestamp: 2026-12-14T12:14:00Z
+    version: 1
+    text: Not for invoices. That's still open in the thread on “at least once”.
+  - id: 610be9c2af73
+    type: resolve
+    in: 159dd3869947
+    author: Maya
+    timestamp: 2026-12-14T12:15:00Z
+    summary: Billing stops after two attempts and alerts someone.
+  - id: 61bb4fd57ae8
+    type: comment
+    reply_to: 159dd3869947
+    author: Omar
+    timestamp: 2026-12-14T12:23:00Z
+    version: 1
+    text: |-
+      A growing delay would cover that:
+
+      ```mermaid
+      flowchart LR
+        A["1 min"] --> B["5 min"] --> C["30 min"] --> D["2 h"]
+      ```
+  - id: 1d17ccd1d546
+    type: comment
+    author: Ana
+    timestamp: 2026-12-14T12:35:00Z
+    version: 1
+    text: How long would that be in total?
+  - id: 233960ebdbba
+    type: comment
+    reply_to: 1d17ccd1d546
+    author: Agent
+    agent: true
+    timestamp: 2026-12-14T12:50:00Z
+    version: 1
+    text: Five attempts with those delays span about two hours and forty minutes. An outage longer than that sends the job to the dead letter table, where someone can run it again.
+  - id: 017d9c42feed
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T13:05:00Z
+    version: 1
+    text: Our longest outage this year was 95 minutes, so that's enough.
+  - id: a676fc3417df
+    type: comment
+    author: Omar
+    timestamp: 2026-12-14T13:14:00Z
+    version: 1
+    text: Do we add jitter? Otherwise everything retries at the same second when the provider is back.
+  - id: 668625679a72
+    type: comment
+    in: a676fc3417df
+    author: Ana
+    timestamp: 2026-12-14T13:27:00Z
+    version: 1
+    text: Yes. 20% is what the HTTP client uses too.
+  - id: 62bfbfba5886
+    type: resolve
+    in: a676fc3417df
+    author: Ana
+    timestamp: 2026-12-14T13:28:00Z
+    summary: Yes, up to 20% at random.
+  - id: a6d429dcd1a8
+    type: comment
+    quote: a growing delay
+    author: Ana
+    timestamp: 2026-12-14T13:40:00Z
+    version: 1
+    text: Good. I'll write five attempts and the delays into the text.
+  - id: 5f5813cb0660
+    type: resolve
+    author: Ana
+    timestamp: 2026-12-14T13:43:00Z
+    summary: Growing delay, five attempts over about three hours, then the dead letter table. Billing is the exception.

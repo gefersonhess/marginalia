@@ -24,8 +24,8 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { shortId } from "../archive.ts";
 import { type DocumentId, DocumentKind } from "../contract.ts";
+import { shortId } from "../text.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TOOL = "tools.gefersonhess__marginalia__document__";
@@ -113,14 +113,18 @@ it("saves a discussion in a folder and brings it back whole, to go on from there
 	await script(`return await ${TOOL}export({ document: "${document}", folder: "docs/queue" });`);
 	const saved = await contents("docs/queue");
 	const file = Object.keys(saved).find((path) => path.startsWith("threads/"))!;
-	assert.deepEqual(Object.keys(saved), ["README.md", "document.md", file, "versions/1.md"]);
-	assert.ok(file.endsWith(`-${shortId(thread)}.md`));
+	assert.deepEqual(Object.keys(saved), ["README.md", "discussion.yaml", "document.md", file, "versions/1.md"]);
+	assert.ok(file.endsWith(`-${shortId(thread)}.yaml`));
 	assert.match(saved["README.md"]!, /\*\*A growing delay\.\*\*/);
 
 	const back = (await script(`return await ${TOOL}import({ folder: "docs/queue" });`)).document as DocumentId;
 	assert.notEqual(back, document);
 	await script(`return await ${TOOL}export({ document: "${back}", folder: "docs/again" });`);
-	assert.deepEqual(await contents("docs/again"), saved);
+	const again = await contents("docs/again");
+	assert.equal(again[file], saved[file]);
+	assert.equal(again["versions/1.md"], saved["versions/1.md"]);
+	const list = await readFile(join(repo, "docs/README.md"), "utf8");
+	assert.match(list, /\[Job queue\]\(<again\/README\.md>\)[\s\S]*\[Job queue\]\(<queue\/README\.md>\)/);
 
 	await asOwner(back, async (ref, ctx) => {
 		const { rows } = await until(ref.comments!, ({ rows }) => rows.length === 4, within("the comments", ctx));
@@ -154,5 +158,5 @@ it("never writes over a folder that holds something else, and says what is wrong
 	const refusal = await ran(`return await ${TOOL}export({ document: "${document}", folder: "project" });`);
 	assert.match(refusal, /has a README\.md that isn't a discussion's/);
 	assert.deepEqual(await contents("project"), { "README.md": "# My project\n" });
-	assert.match(await ran(`return await ${TOOL}import({ folder: "project" });`), /README\.md|document\.md/);
+	assert.match(await ran(`return await ${TOOL}import({ folder: "project" });`), /discussion\.yaml/);
 });

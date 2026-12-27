@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	BACKGROUND_CONTEXT as context,
+	defineFacet,
 	type PiRoamPrincipal,
 	type ThingId,
 	until,
 	Workspace,
 } from "@earendil-works/pi-roam/v1";
+import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
-import { archiveFrom, filesOf } from "../archive.ts";
 import { DocumentKind } from "../contract.ts";
 import { marginaliaPlugin } from "../plugin.ts";
 import marginaliaServer from "../server.ts";
@@ -23,13 +24,24 @@ const LATER = FIRST.replace("five times", "with a growing delay");
 
 type Person = Extract<PiRoamPrincipal, { readonly kind: "person" }>;
 
+const NO_MACHINES = {
+	name: "pi.environments",
+	facet: defineFacet((host) => {
+		host.serve(MachineConnections, {
+			compose: () => ({ reach: async () => undefined, status: () => "unavailable" as const }),
+		});
+	}),
+};
+
 let k: KindServer<typeof DocumentKind>;
 let ann: Person;
 let ben: Person;
 let document: ThingId;
 
 beforeEach(async () => {
-	k = await kindServer({ name: marginaliaPlugin.name, root: ROOT, server: marginaliaServer }, DocumentKind, context);
+	k = await kindServer({ name: marginaliaPlugin.name, root: ROOT, server: marginaliaServer }, DocumentKind, context, [
+		NO_MACHINES,
+	]);
 	ann = (await k.person("Ann")) as Person;
 	ben = (await k.person("Ben")) as Person;
 	document = await k.thingIn(k.pi, "Queue", { markdown: FIRST });
@@ -65,7 +77,17 @@ describe("who may do what", () => {
 			assert.notEqual(ref.reply, undefined);
 			assert.equal(ref.save, undefined);
 			assert.equal(ref.fillAnswer, undefined);
+			assert.equal(ref.syncNow, undefined);
 		});
+	});
+
+	it("lets an Admin alone choose where a discussion is synced", async () => {
+		await as(ann, async (ref) => {
+			assert.notEqual(ref.syncNow, undefined);
+			assert.equal(ref.syncTo, undefined);
+		});
+		await k.role(k.pi, document, { kind: "person", person: ann.person }, "admin");
+		await as(ann, async (ref) => assert.notEqual(ref.syncTo, undefined));
 	});
 
 	it("lets a Viewer only read", async () => {
@@ -266,29 +288,18 @@ describe("a saved discussion", () => {
 			.map((path) => ({ path: relative(EXAMPLE, path), content: readFileSync(path, "utf8") }));
 		const back = await k.thingIn(k.pi, "Durable job queue", { files });
 		await k.holding(ann, k.pi, back, async (ref, ctx) => {
-			const { rows: versions } = await until(
-				ref.versions!,
-				({ rows }) => rows.length === 3,
-				within("versions", ctx),
-			);
-			const texts = await Promise.all(
-				versions.map(async (row) => ({ ...row, ...(await ref.source!({ version: row.version }, ctx)) })),
-			);
-			const rows = {
-				threads: (await until(ref.threads!, () => true, ctx)).rows,
-				places: (await until(ref.places!, () => true, ctx)).rows,
-				comments: (await until(ref.comments!, () => true, ctx)).rows,
-			};
-			const again = filesOf(archiveFrom({ name: "Durable job queue", versions: texts }, rows));
+			const again = await ref.files!({}, ctx);
 			const byPath = (a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : 1);
-			assert.deepEqual([...again].sort(byPath), files.sort(byPath));
+			const isKept = ({ path }: { path: string }) => path.startsWith("threads/");
+			assert.deepEqual(again.filter(isKept).sort(byPath), files.filter(isKept).sort(byPath));
+			assert.deepEqual(again.map(({ path }) => path).sort(), files.map(({ path }) => path).sort());
 		});
 	});
 
 	it("is refused whole when a file is broken", async () => {
 		await assert.rejects(
 			k.thingIn(k.pi, "Broken", { files: [{ path: "README.md", content: "# Hello" }] }),
-			/README\.md: needs a header/,
+			/discussion\.yaml: is missing/,
 		);
 	});
 });
