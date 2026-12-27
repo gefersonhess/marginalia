@@ -79,9 +79,26 @@ export const Comment = obj({
 	/** Someone asked the agent to reply to it. */
 	asked: bool(),
 	summary: Summary,
+	/** The one its author was reading. Comments from before 0.3 and imported ones have none. */
+	version: opt(VersionNumber),
 	at: EpochMs,
 });
 export type Comment = Static<typeof Comment>;
+
+/**
+ * What happened to a level besides its comments. `summary`: one written after the level was resolved. Its id sorts among
+ * the comments' ids by time. Levels resolved before 0.3 and imported ones have no `resolve`.
+ */
+export const LogEntry = obj({
+	entry: Id,
+	thread: Id,
+	level: LevelId,
+	type: oneOf("resolve", "summary", "reopen"),
+	author: Author,
+	summary: str(),
+	at: EpochMs,
+});
+export type LogEntry = Static<typeof LogEntry>;
 
 /** An agent's answer to one person's question, listed only for them until they post it. `body` is null while it is awaited. */
 export const Answer = obj({ answer: Id, question: str(), body: union([str(), nul()]) });
@@ -91,7 +108,13 @@ export type Answer = Static<typeof Answer>;
 const Said = { body: opt(CommentBody), attached: opt(ThingId), answer: opt(Id) };
 
 export const NewThread = obj({ version: VersionNumber, start: Position, end: Position, ...Said });
-export const NewComment = obj({ level: LevelId, replyTo: opt(Id), quote: opt(str({ max: 2_000 })), ...Said });
+export const NewComment = obj({
+	level: LevelId,
+	version: VersionNumber,
+	replyTo: opt(Id),
+	quote: opt(str({ max: 2_000 })),
+	...Said,
+});
 export const Question = obj({
 	question: str({ min: 1, max: QUESTION_MAX }),
 	version: VersionNumber,
@@ -114,7 +137,7 @@ export const RequestEntry = marginaliaPlugin.entry<RequestData>("request");
 export const DocumentView = marginaliaPlugin.view("document");
 
 export const DocumentKind = marginaliaPlugin.thing("document", {
-	version: 1,
+	version: 2,
 	make: { atLeast: editor },
 	/** `files`: a discussion saved in a repository, instead of a first text. */
 	input: obj({ markdown: opt(Markdown), files: opt(Files) }),
@@ -123,6 +146,7 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		threads: listOf(Thread),
 		places: listOf(Place),
 		comments: listOf(Comment),
+		log: listOf(LogEntry),
 		answers: listOf(Answer),
 	},
 	methods: {
@@ -145,7 +169,7 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["versions", "threads", "places", "comments", "source"],
+			gives: ["versions", "threads", "places", "comments", "log", "source"],
 			atLeast: viewer,
 		},
 		comment: {

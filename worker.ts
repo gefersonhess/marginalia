@@ -32,6 +32,7 @@ import {
 	DocumentId,
 	DocumentKind,
 	LevelId,
+	LogEntry,
 	Markdown,
 	Place,
 	Summary,
@@ -143,7 +144,13 @@ function machineOf({ env }: { readonly env: ExecutionEnv | undefined }): Executi
 	return env;
 }
 
-const ThreadRow = obj({ thread: LevelId, summary: Summary, places: arr(Place), comments: arr(Comment) });
+const ThreadRow = obj({
+	thread: LevelId,
+	summary: Summary,
+	places: arr(Place),
+	comments: arr(Comment),
+	log: arr(LogEntry),
+});
 
 const TOOLS = [
 	defineTool({
@@ -165,7 +172,8 @@ const TOOLS = [
 		description:
 			`Reads a document's threads (${DOCUMENT_FROM}), or only \`thread\` (its id, or the last part of it, as people copy it): where each is in every version, its ` +
 			"summary when resolved, and its comments, oldest first. A comment's `level` is the thread it is in, or the " +
-			"comment whose side thread it is in; `question` marks an agent's answer that a person posted.",
+			"comment whose side thread it is in; `version` is the one its author was reading; `question` marks an agent's " +
+			"answer that a person posted. `log` says who resolved, summarized or reopened a level, and when.",
 		parameters: obj({ document: DocumentId, thread: opt(LevelId) }),
 		structuredOutputSchema: obj({ threads: arr(ThreadRow) }),
 		replay: "safe",
@@ -173,10 +181,11 @@ const TOOLS = [
 			answered({
 				threads: await chord(async (ctx) => {
 					const held = await getThingWith(DocumentKind, document, "read", ctx);
-					const [threads, places, comments] = await Promise.all([
+					const [threads, places, comments, log] = await Promise.all([
 						until(held.threads, () => true, ctx),
 						until(held.places, () => true, ctx),
 						until(held.comments, () => true, ctx),
+						until(held.log, () => true, ctx),
 					]);
 					return threads.rows
 						.filter(({ thread }) => only === undefined || thread === only || shortId(thread) === only)
@@ -184,6 +193,7 @@ const TOOLS = [
 							...row,
 							places: places.rows.filter(({ thread }) => thread === row.thread),
 							comments: comments.rows.filter(({ thread }) => thread === row.thread),
+							log: log.rows.filter(({ thread }) => thread === row.thread),
 						}));
 				}, context),
 			}),
@@ -248,11 +258,13 @@ const TOOLS = [
 		name: "reply",
 		description:
 			`Adds a comment to a level of a document (${DOCUMENT_FROM}; ${LEVEL_FROM}, a comment's id starting or ` +
-			"continuing its side thread). `replyTo`: the comment it answers on that level. " +
+			"continuing its side thread). `version`: the document's version you read. `replyTo`: the comment it answers on " +
+			"that level. " +
 			"`attached`: a thing of your session to show in it, such as a canvas. Answers `{ comment }`.",
 		parameters: obj({
 			document: DocumentId,
 			level: LevelId,
+			version: VersionNumber,
 			replyTo: opt(LevelId),
 			body: CommentBody,
 			attached: opt(ThingId),

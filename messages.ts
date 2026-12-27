@@ -97,6 +97,7 @@ export const messages = marginaliaPlugin.messages({
 		foldAll: "Fold all",
 		askedBy: (name: string, question: string) => `${name} asked: ${question}`,
 		agentFor: (name: string) => `Agent, posted by ${name}`,
+		onVersion: (name: string, version: number) => `${name}, on version ${version}`,
 		inReplyTo: (name: string, words: string) => `To ${name}: ${words}`,
 
 		resolve: "Resolve",

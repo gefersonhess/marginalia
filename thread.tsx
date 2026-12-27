@@ -306,9 +306,11 @@ function LevelEnd({ level, label }: { readonly level: string; readonly label: st
 
 function CommentRow({ comment: row, isTop = false }: { readonly comment: Comment; readonly isTop?: boolean }) {
 	const { t, doc, set, comment, nameOf, isTooDeep, openSide } = usePage();
-	const { comment: id, level, replyTo, author, question, quote, body, attached, at } = row;
+	const { comment: id, level, replyTo, author, question, quote, body, attached, version, at } = row;
 	const target = replyTo === null ? undefined : doc.comment(replyTo);
 	const isNext = target !== undefined && doc.inside(level).at(doc.inside(level).indexOf(row) - 1) === target;
+	const name = question ? t("agentFor", author.name) : nameOf(id);
+	const isOnOther = version !== undefined && version !== doc.startedIn(row.thread);
 	const startSide = () => {
 		set({ writing: { level: id }, asking: null, starting: null });
 		if (isTooDeep(id)) openSide(id);
@@ -317,7 +319,7 @@ function CommentRow({ comment: row, isTop = false }: { readonly comment: Comment
 		<>
 			<article className={styles.comment}>
 				<div className={styles.by}>
-					<strong>{question ? t("agentFor", author.name) : nameOf(id)}</strong>
+					<strong>{isOnOther ? t("onVersion", name, version) : name}</strong>
 					{author.imported && <small className={styles.hint}>{t("imported")}</small>}
 					<time dateTime={new Date(at).toISOString()}>{day(at)}</time>
 					{comment !== undefined && !isTop && (

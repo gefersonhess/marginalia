@@ -266,6 +266,35 @@ describe("versions", () => {
 		assert.equal(document.querySelector("article [data-marks]")?.textContent, "five times");
 	});
 
+	it("stand beside a comment whose author read another one than the thread started in", async () => {
+		const { page, document: id } = await opened();
+		const said = (count: number) =>
+			waitFor(() => assert.equal(openThread().querySelectorAll("[data-comment]").length, count));
+		await started(page, id, "five times");
+		await press(page, /Reply/);
+		await press(page, "Reply to this thread");
+		await write(page, "Reply to this thread", "On the first text.");
+		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
+		await said(2);
+		await (await held(page, id)).write.save({ base: 1, markdown: `${TEXT}\n\nMore.` }, context);
+		await press(page, "Open version 2");
+		await press(page, "Reply to this thread");
+		await write(page, "Reply to this thread", "On the second text.");
+		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
+		await said(3);
+		assert.deepEqual(
+			(await rowsOf(page, id)).map(({ version }) => version),
+			[1, 1, 2],
+		);
+		const names = [...openThread().querySelectorAll("[data-comment]")].map(
+			(comment) => comment.closest("article")!.querySelector("strong")!.textContent,
+		);
+		assert.deepEqual(
+			names.map((name) => name.match(/, on version \d+$/)?.[0]),
+			[undefined, undefined, ", on version 2"],
+		);
+	});
+
 	it("tell a writer that someone saved meanwhile", async () => {
 		const { page, document: id } = await opened();
 		await press(page, "Edit text");

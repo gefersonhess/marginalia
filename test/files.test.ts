@@ -98,9 +98,12 @@ it("saves a discussion in a folder and brings it back whole, to go on from there
 	);
 	const thread = await asOwner(document, async (ref, ctx) => {
 		const made = await ref.startThread!({ version: 1, start: 18, end: 35, body: "Three is few." }, ctx);
-		const { comment } = await ref.reply!({ level: made.comment, body: "Not for billing." }, ctx);
-		await ref.reply!({ level: comment, body: "Why not?" }, ctx);
-		await ref.reply!({ level: made.thread, replyTo: made.comment, quote: "few", body: "Five then." }, ctx);
+		const { comment } = await ref.reply!({ level: made.comment, version: 1, body: "Not for billing." }, ctx);
+		await ref.reply!({ level: comment, version: 1, body: "Why not?" }, ctx);
+		await ref.reply!(
+			{ level: made.thread, version: 1, replyTo: made.comment, quote: "few", body: "Five then." },
+			ctx,
+		);
 		await ref.resolve!({ level: made.comment, summary: "Billing stays at two." }, ctx);
 		await ref.save!({ base: 1, markdown: text.replace("three times", "with a delay"), note: "Delay" }, ctx);
 		await ref.resolve!({ level: made.thread, summary: "A growing delay." }, ctx);
@@ -127,7 +130,7 @@ it("saves a discussion in a folder and brings it back whole, to go on from there
 			places.rows.map(({ quote }) => quote === null),
 			[false, true],
 		);
-		await ref.reply!({ level: rows[0]!.comment, body: "Still two?" }, ctx);
+		await ref.reply!({ level: rows[0]!.comment, version: 2, body: "Still two?" }, ctx);
 		const after = await until(ref.comments!, ({ rows }) => rows.length === 5, within("the reply", ctx));
 		assert.equal(after.rows.at(-1)!.body, "Still two?");
 		assert.equal(after.rows.at(-1)!.author.imported, undefined);

@@ -19,7 +19,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { type DocumentId, DocumentKind } from "../contract.ts";
+import { type DocumentId, DocumentKind, type LogEntry } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const TEXT = "Failed jobs are retried five times.";
@@ -75,7 +75,7 @@ describe("the session's agent", () => {
 		const { threads, version } = await script(`
 			const document = "${document}";
 			const { thread } = await ${TOOL}comment({ document, quote: "five times", body: "Why five?" });
-			await ${TOOL}reply({ document, level: thread, body: "Because." });
+			await ${TOOL}reply({ document, level: thread, version: 1, body: "Because." });
 			const { version } = await ${TOOL}save({ document, base: 1, markdown: "Now: ${TEXT}", note: "Now" });
 			return { ...(await ${TOOL}threads({ document })), version };`);
 		assert.equal(version, 2);
@@ -119,7 +119,7 @@ describe("the session's agent", () => {
 			await until(ref.comments!, ({ rows }) => rows[0]?.asked === true, within("the wait", ctx));
 			await script(`
 				const { document: drawing } = await ${TOOL}make({ name: "Drawing", markdown: "Here" });
-				return await ${TOOL}reply({ document: "${document}", level: "${thread}", replyTo: "${comment}", body: "Here.", attached: drawing });`);
+				return await ${TOOL}reply({ document: "${document}", level: "${thread}", version: 1, replyTo: "${comment}", body: "Here.", attached: drawing });`);
 			const { rows } = await until(ref.comments!, ({ rows }) => rows.length === 2, within("the reply", ctx));
 			assert.deepEqual([rows[1]!.author.kind, rows[1]!.replyTo, rows[1]!.level], ["agent", comment, thread]);
 			assert.ok(rows[1]!.attached !== null && rows[1]!.attached !== document);
@@ -142,6 +142,14 @@ describe("the session's agent", () => {
 				within("the summary", ctx),
 			);
 			assert.deepEqual(rows[0]!.summary, { text: "All jobs.", waiting: false });
+			const { threads } = await script(`return await ${TOOL}threads({ document: "${document}" });`);
+			assert.deepEqual(
+				threads[0].log.map(({ type, author, summary }: LogEntry) => [type, author.kind, summary]),
+				[
+					["resolve", "person", ""],
+					["summary", "agent", "All jobs."],
+				],
+			);
 			await ref.reopen!({ level: thread }, ctx);
 			await refused(ref.requestSummary!({ level: thread }, ctx), "invalid", "gone");
 		});

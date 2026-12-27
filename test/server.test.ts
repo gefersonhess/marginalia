@@ -50,6 +50,8 @@ const threadOn = (ref: Ref, quote: string, body: string, ctx: Ctx) =>
 	ref.startThread!({ version: 1, ...at(quote), body }, ctx);
 const commentsOf = async (ref: Ref, count: number, ctx: Ctx) =>
 	(await until(ref.comments!, ({ rows }) => rows.length === count, within("the comments", ctx))).rows;
+const logOf = async (ref: Ref, count: number, ctx: Ctx) =>
+	(await until(ref.log!, ({ rows }) => rows.length === count, within("the log", ctx))).rows;
 const placesOf = async (ref: Ref, count: number, ctx: Ctx) =>
 	(await until(ref.places!, ({ rows }) => rows.length === count, within("the places", ctx))).rows;
 const summaryOf = (ref: Ref, level: string) =>
@@ -82,7 +84,7 @@ describe("a discussion", () => {
 			const { thread } = await threadOn(annas, " five times", "Why five?", ctx);
 			await as(ben, async (bens) => {
 				const [first] = await commentsOf(bens, 1, ctx);
-				await bens.reply!({ level: thread, replyTo: first!.comment, body: "It was enough." }, ctx);
+				await bens.reply!({ level: thread, version: 1, replyTo: first!.comment, body: "It was enough." }, ctx);
 			});
 			const comments = await commentsOf(annas, 2, ctx);
 			assert.deepEqual(
@@ -101,7 +103,7 @@ describe("a discussion", () => {
 			let { thread: level } = await threadOn(ref, "five", "0", ctx);
 			level = (await commentsOf(ref, 1, ctx))[0]!.comment;
 			for (let depth = 1; depth <= 12; depth++)
-				level = (await ref.reply!({ level, body: String(depth) }, ctx)).comment;
+				level = (await ref.reply!({ level, version: 1, body: String(depth) }, ctx)).comment;
 			const comments = await commentsOf(ref, 13, ctx);
 			assert.ok(comments.slice(1).every((comment, i) => comment.level === comments[i]!.comment));
 			assert.equal(new Set(comments.map(({ thread }) => thread)).size, 1);
@@ -112,14 +114,64 @@ describe("a discussion", () => {
 		await as(ann, async (ref, ctx) => {
 			const { thread } = await threadOn(ref, "five", "Why five?", ctx);
 			const [first] = await commentsOf(ref, 1, ctx);
-			await ref.reply!({ level: first!.comment, body: "Aside" }, ctx);
+			await ref.reply!({ level: first!.comment, version: 1, body: "Aside" }, ctx);
 			await ref.resolve!({ level: first!.comment, summary: "Aside settled." }, ctx);
 			await ref.resolve!({ level: thread, summary: "Five it is." }, ctx);
 			await until(ref.threads!, () => summaryOf(ref, thread)?.text === "Five it is.", within("resolved", ctx));
 			assert.equal(summaryOf(ref, first!.comment)?.text, "Aside settled.");
-			await ref.reply!({ level: first!.comment, body: "One more thing" }, ctx);
+			await ref.reply!({ level: first!.comment, version: 1, body: "One more thing" }, ctx);
 			await until(ref.threads!, () => summaryOf(ref, thread) === null, within("the thread open", ctx));
 			await until(ref.comments!, () => summaryOf(ref, first!.comment) === null, within("the side open", ctx));
+		});
+	});
+
+	it("records who resolved and reopened each level, and when", async () => {
+		const start = Date.now();
+		await as(ann, async (annas, ctx) => {
+			const { thread, comment: side } = await threadOn(annas, "five", "Why five?", ctx);
+			await annas.reply!({ level: side, version: 1, body: "Aside" }, ctx);
+			await annas.resolve!({ level: side, summary: "Aside settled." }, ctx);
+			await as(ben, async (bens) => {
+				await bens.resolve!({ level: thread }, ctx);
+				await bens.resolve!({ level: thread, summary: "Five it is." }, ctx);
+				await bens.reply!({ level: side, version: 1, body: "One more thing" }, ctx);
+			});
+			await annas.resolve!({ level: thread, summary: "Still five." }, ctx);
+			await annas.reopen!({ level: thread }, ctx);
+			const log = await logOf(annas, 7, ctx);
+			assert.deepEqual(
+				log.map(({ type, author, level, summary }) => [type, author.name, level, summary]),
+				[
+					["resolve", "Ann", side, "Aside settled."],
+					["resolve", "Ben", thread, ""],
+					["summary", "Ben", thread, "Five it is."],
+					["reopen", "Ben", side, ""],
+					["reopen", "Ben", thread, ""],
+					["resolve", "Ann", thread, "Still five."],
+					["reopen", "Ann", thread, ""],
+				],
+			);
+			assert.ok(log.every((entry) => entry.thread === thread && entry.at >= start && entry.at <= Date.now()));
+			const last = (await commentsOf(annas, 3, ctx)).at(-1)!;
+			assert.ok(log[4]!.entry < last.comment && last.comment < log[5]!.entry, "ids tell what came first");
+		});
+	});
+
+	it("records nothing when a level already is as asked, and keeps its summary", async () => {
+		await as(ann, async (ref, ctx) => {
+			const { thread } = await threadOn(ref, "five", "Why five?", ctx);
+			await ref.reopen!({ level: thread }, ctx);
+			await ref.resolve!({ level: thread, summary: "Five it is." }, ctx);
+			await ref.resolve!({ level: thread }, ctx);
+			await ref.reply!({ level: thread, version: 1, body: "Hm" }, ctx);
+			assert.deepEqual(
+				(await logOf(ref, 2, ctx)).map(({ type }) => type),
+				["resolve", "reopen"],
+			);
+			await ref.resolve!({ level: thread, summary: "Five." }, ctx);
+			await ref.resolve!({ level: thread }, ctx);
+			await logOf(ref, 3, ctx);
+			assert.equal(summaryOf(ref, thread)?.text, "Five.");
 		});
 	});
 
@@ -138,8 +190,12 @@ describe("a discussion", () => {
 			const { thread } = await threadOn(ref, "five", "One", ctx);
 			await threadOn(ref, "person", "Two", ctx);
 			const [, two] = await commentsOf(ref, 2, ctx);
-			await refused(ref.reply!({ level: thread, replyTo: two!.comment, body: "Hm" }, ctx), "invalid", "otherThread");
-			await refused(ref.reply!({ level: "nowhere", body: "Hm" }, ctx), "invalid", "gone");
+			await refused(
+				ref.reply!({ level: thread, version: 1, replyTo: two!.comment, body: "Hm" }, ctx),
+				"invalid",
+				"otherThread",
+			);
+			await refused(ref.reply!({ level: "nowhere", version: 1, body: "Hm" }, ctx), "invalid", "gone");
 		});
 	});
 });
@@ -177,6 +233,19 @@ describe("versions", () => {
 			const [then, now] = await placesOf(ref, 2, ctx);
 			assert.equal(now!.quote, "a person looks");
 			assert.ok(now!.start > then!.start);
+		});
+	});
+
+	it("records which version each comment's author was reading", async () => {
+		await as(ann, async (ref, ctx) => {
+			await ref.save!({ base: 1, markdown: LATER }, ctx);
+			const { thread } = await threadOn(ref, "a person looks", "Who?", ctx);
+			await ref.reply!({ level: thread, version: 2, body: "Whoever is on call." }, ctx);
+			assert.deepEqual(
+				(await commentsOf(ref, 2, ctx)).map(({ version }) => version),
+				[1, 2],
+			);
+			await refused(ref.reply!({ level: thread, version: 3, body: "Hm" }, ctx), "invalid", "gone");
 		});
 	});
 
