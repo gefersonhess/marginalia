@@ -52,8 +52,11 @@ There are two ways to publish:
 | | Small fix | Revision |
 |---|---|---|
 | For | typos, wording | changes to the content |
-| Number | 3.1 | 4 |
+| After version 3 | version 4, marked "Small fix" | version 4 |
 | Threads | stay as they are | reviewed first |
+
+Both take the next whole number, so the stored versions and the file names stay as they are. Versions from before this have no
+mark and count as revisions.
 
 If a small fix changes words a thread is on, Marginalia suggests a revision instead.
 
@@ -92,7 +95,7 @@ docs/discussions/
   README.md             every discussion, with its open questions
   job-queue/
     README.md           decisions, open questions, removed threads
-    discussion.yaml     the document's ID, its title and its versions
+    discussion.yaml     the document's ID, its title and its versions, small fixes marked
     document.md         the newest text
     versions/1.md       older texts
     threads/
