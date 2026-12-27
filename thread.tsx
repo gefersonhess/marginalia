@@ -23,9 +23,11 @@ export const day = (at: number) =>
 /** The labels that say a thread's words changed, before or after the version shown. */
 export function changesOf(thread: string, { t, doc, view: { version } }: Page): readonly string[] {
 	const later = doc.changedAfter(thread, version);
+	const removedIn = doc.removedIn(thread);
 	return [
 		...(doc.edit(thread, version) === undefined ? [] : [t("textEdited")]),
 		...(later === undefined ? [] : [t("changedIn", later)]),
+		...(removedIn === undefined || removedIn <= version ? [] : [t("removedLater", removedIn)]),
 	];
 }
 
@@ -88,6 +90,8 @@ export function OpenCard({ thread, note }: { readonly thread: string; readonly n
 	const { version, base, isAllOpen } = view;
 	const isResolved = doc.isResolved(thread);
 	const isHere = doc.place(thread, version)?.quote !== null;
+	const removedIn = doc.removedIn(thread);
+	const isRemoved = removedIn !== undefined && removedIn <= version;
 	const start = base === null ? undefined : doc.comment(base);
 	const expand = () => {
 		const open = doc.sidesOf(thread).filter((id) => !doc.isResolved(id));
@@ -117,8 +121,9 @@ export function OpenCard({ thread, note }: { readonly thread: string; readonly n
 					<CloseIcon />
 				</IconButton>
 			</header>
+			{removedIn !== undefined && !isRemoved && <p className={styles.hint}>{t("removedLater", removedIn)}</p>}
 			<Wording thread={thread} />
-			{isResolved && !isHere && <SummaryBox level={thread} title={t("resolvedSummary")} />}
+			{isResolved && !isHere && !isRemoved && <SummaryBox level={thread} title={t("resolvedSummary")} />}
 			{start === undefined ? (
 				<Level label={t("replyToThread")} level={thread} />
 			) : (

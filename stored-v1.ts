@@ -1,10 +1,11 @@
-import { bool, EpochMs, int, json, nul, obj, oneOf, str, ThingId, union } from "@earendil-works/pi-roam/v1";
+import { bool, EpochMs, int, json, nul, obj, oneOf, opt, str, ThingId, union } from "@earendil-works/pi-roam/v1";
 import { DocumentId } from "./contract.ts";
 import { marginaliaPlugin } from "./plugin.ts";
 
-// What 0.1 and 0.2 stored. Pi Roam refuses a store whose first version changed, so these never do.
+// What tables stored first. Pi Roam refuses a store whose first version changed, so these never do.
 
 const Id = str({ min: 1, max: 100 });
+const Summary = union([nul(), obj({ text: str(), waiting: bool() })]);
 const Author = obj({ kind: oneOf("person", "agent"), name: str() });
 
 export const VersionsV1 = marginaliaPlugin.table("versions", {
@@ -30,7 +31,7 @@ const Comment = obj({
 	body: str(),
 	attached: union([ThingId, nul()]),
 	asked: bool(),
-	summary: union([nul(), obj({ text: str(), waiting: bool() })]),
+	summary: Summary,
 	at: EpochMs,
 });
 
@@ -38,4 +39,26 @@ export const CommentsV1 = marginaliaPlugin.table("comments", {
 	version: 1,
 	columns: { document: DocumentId, comment: str(), row: json(Comment, { version: 1 }) },
 	key: ["document", "comment"],
+});
+
+export const ThreadsV1 = marginaliaPlugin.table("threads", {
+	version: 1,
+	columns: { document: DocumentId, thread: str(), summary: json(Summary, { version: 1 }) },
+	key: ["document", "thread"],
+});
+
+const LogEntry = obj({
+	entry: Id,
+	thread: Id,
+	level: Id,
+	type: oneOf("resolve", "summary", "reopen", "remove", "restore"),
+	author: obj({ kind: oneOf("person", "agent"), name: str(), imported: opt(bool()) }),
+	summary: str(),
+	at: EpochMs,
+});
+
+export const LogV1 = marginaliaPlugin.table("log", {
+	version: 1,
+	columns: { document: DocumentId, entry: str(), row: json(LogEntry, { version: 1 }) },
+	key: ["document", "entry"],
 });

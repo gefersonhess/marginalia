@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { documentText, titleOf } from "../text.ts";
+import { documentText, sourceRange, titleOf } from "../text.ts";
 
 describe("a document's text", () => {
 	it("is what its readers see, a block to a line", () => {
@@ -32,4 +32,26 @@ describe("a document's text", () => {
 		assert.equal(titleOf(documentText("Intro\n\n## Goals")), "Goals");
 		assert.equal(titleOf(documentText("Intro")), undefined);
 	});
+});
+
+describe("the Markdown behind words as people read them", () => {
+	const written = (markdown: string, words: string) => {
+		const text = documentText(markdown);
+		const start = text.text.indexOf(words);
+		const range = sourceRange(markdown, text, { start, end: start + words.length });
+		return range && markdown.slice(range.start, range.end);
+	};
+
+	for (const [what, markdown, words, source] of [
+		["plain words", "# Queue\n\nJobs retry teh job.", "teh", "teh"],
+		["words inside marks", "It **must be** safe.", "must", "must"],
+		["words across marks", "It **must be** safe.", "be safe", "**must be** safe"],
+		["words in a list", "- one\n- two *three*", "two", "two"],
+		["code", "Run `npm test` now.", "npm", "`npm test`"],
+		["an escaped sign", "Costs 5\\* now", "5*", "Costs 5\\* now"],
+		["a link", "See [the docs](https://a.b) now.", "docs", "docs"],
+		["a table's cell", "| a | b |\n|---|---|\n| x | yy |", "yy", "yy"],
+	] as const) {
+		it(`is found for ${what}`, () => assert.equal(written(markdown, words), source));
+	}
 });

@@ -51,10 +51,18 @@ export type Author = Static<typeof Author>;
 export const Summary = union([nul(), obj({ text: str(), waiting: bool() })]);
 export type Summary = Static<typeof Summary>;
 
-export const Version = obj({ version: VersionNumber, author: Author, note: str(), at: EpochMs });
+/** Versions without `isSmallFix` are revisions. */
+export const Version = obj({
+	version: VersionNumber,
+	author: Author,
+	note: str(),
+	at: EpochMs,
+	isSmallFix: opt(bool()),
+});
 export type Version = Static<typeof Version>;
 
-export const Thread = obj({ thread: Id, summary: Summary });
+/** `removedIn`: the version whose publishing took it out of the text. It still shows in the ones before. */
+export const Thread = obj({ thread: Id, summary: Summary, removedIn: opt(VersionNumber) });
 export type Thread = Static<typeof Thread>;
 
 /** Where a thread's words are in one version. `quote` is null once they are gone, `start` then the closest text left. */
@@ -100,9 +108,34 @@ export const LogEntry = obj({
 	type: oneOf("resolve", "summary", "reopen", "remove", "restore"),
 	author: Author,
 	summary: str(),
+	/** The one a `remove` came with. */
+	version: opt(VersionNumber),
 	at: EpochMs,
 });
 export type LogEntry = Static<typeof LogEntry>;
+
+/** Someone who has a draft of the next version. Only they read it. */
+export const Drafter = obj({ name: str(), isYou: bool() });
+export type Drafter = Static<typeof Drafter>;
+
+export const Draft = obj({ base: VersionNumber, markdown: Markdown });
+
+const FIX_MAX = 20_000;
+
+/** New words for a passage of the newest version, `start` and `end` in its Markdown. */
+export const NewFix = obj({ version: VersionNumber, start: Position, end: Position, after: str({ max: FIX_MAX }) });
+
+/** A fix on the list that all Editors share. `isStale`: the words it changes are no longer as they were. */
+export const Fix = obj({
+	fix: Id,
+	author: Author,
+	start: int(),
+	end: int(),
+	before: str(),
+	after: str(),
+	isStale: bool(),
+});
+export type Fix = Static<typeof Fix>;
 
 /** Where a discussion is copied to. `branch`: commits go there and the working copy stays as it is. */
 export const SyncTarget = obj({
@@ -161,10 +194,23 @@ export const Question = obj({
 	version: VersionNumber,
 	level: opt(LevelId),
 	quote: opt(str({ max: 2_000 })),
+	/** It is also about the asker's draft, which the agent then reads. */
+	isOnDraft: opt(bool()),
 });
 export type Question = Static<typeof Question>;
 
-export const NewVersion = obj({ base: VersionNumber, markdown: Markdown, note: opt(str({ max: 300 })) });
+export const NewVersion = obj({
+	base: VersionNumber,
+	markdown: Markdown,
+	note: opt(str({ max: 300 })),
+	isSmallFix: opt(bool()),
+	/** The threads that leave the text. A small fix removes none. */
+	remove: opt(arr(Id)),
+	/** The pending fixes that `markdown` has in it. */
+	fixes: opt(arr(Id)),
+	/** It is the caller's draft, which they no longer need. */
+	isDraft: opt(bool()),
+});
 
 /** A request in a session's transcript: a private question, a comment to reply to, or a level to summarize. */
 export type RequestData = {
@@ -194,7 +240,7 @@ export const ToolApproval = marginaliaPlugin.request("tool", {
 });
 
 export const DocumentKind = marginaliaPlugin.thing("document", {
-	version: 3,
+	version: 4,
 	make: { atLeast: editor },
 	/** `files`: a discussion saved in a repository, instead of a first text. */
 	input: obj({ markdown: opt(Markdown), files: opt(Files) }),
@@ -207,6 +253,8 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		answers: listOf(Answer),
 		sync: union([Sync, nul()]),
 		waits: listOf(Wait),
+		drafters: arr(Drafter),
+		fixes: listOf(Fix),
 	},
 	methods: {
 		source: method(obj({ version: opt(VersionNumber) }), obj({ version: VersionNumber, markdown: str() })),
@@ -226,10 +274,21 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		callAgent: method(obj({ comment: Id }), nul()),
 		ask: method(Question, obj({ answer: Id })),
 		discard: method(obj({ answer: Id }), nul()),
-		save: method(NewVersion, obj({ version: VersionNumber })),
+		/** The caller's draft. */
+		draft: method(obj({}), union([Draft, nul()])),
+		/** One that says what its version says is no draft. */
+		saveDraft: method(Draft, nul()),
+		dropDraft: method(obj({}), nul()),
+		addFix: method(NewFix, nul()),
+		dropFix: method(obj({ fix: Id }), nul()),
+		publish: method(NewVersion, obj({ version: VersionNumber })),
+		/** Puts a removed thread back into the text. */
+		putBack: method(obj({ thread: Id }), nul()),
 		fillAnswer: method(obj({ answer: Id, body: CommentBody }), nul()),
 		/** Writes a summary someone waits for. Refused once the level was reopened. */
 		fillSummary: method(obj({ level: LevelId, summary: CommentBody }), nul()),
+		/** The draft that a question nobody answered yet is about. */
+		draftFor: method(obj({ answer: Id }), union([Draft, nul()])),
 		/** `approvers`: who can approve the rest now. */
 		leaveOf: method(obj({ person: PersonId }), obj({ leave: Leave, approvers: arr(PersonId) })),
 		/** Whether someone who approves commands now said yes. */
@@ -239,7 +298,7 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["versions", "threads", "places", "comments", "log", "sync", "waits", "source", "files"],
+			gives: ["versions", "threads", "places", "comments", "log", "sync", "waits", "drafters", "source", "files"],
 			atLeast: viewer,
 		},
 		comment: {
@@ -253,12 +312,27 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 			gives: ["read", "answers", "ask", "discard", "callAgent", "requestSummary"],
 			atLeast: participant,
 		},
-		write: { label: messages.message("tickWrite"), gives: ["read", "save", "syncNow"], atLeast: editor },
+		write: {
+			label: messages.message("tickWrite"),
+			gives: [
+				"read",
+				"draft",
+				"saveDraft",
+				"dropDraft",
+				"fixes",
+				"addFix",
+				"dropFix",
+				"publish",
+				"putBack",
+				"syncNow",
+			],
+			atLeast: editor,
+		},
 		manage: { label: messages.message("tickManage"), for: "people", gives: ["read", "syncTo"], atLeast: admin },
 		assist: {
 			label: messages.message("tickAssist"),
 			for: "agents",
-			gives: ["read", "fillAnswer", "fillSummary", "leaveOf", "isApproved", "setWaiting"],
+			gives: ["read", "draftFor", "fillAnswer", "fillSummary", "leaveOf", "isApproved", "setWaiting"],
 			atLeast: participant,
 		},
 		project: { label: messages.message("roleReads"), for: "people", atLeast: [admin, ProjectReader] },

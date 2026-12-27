@@ -1,9 +1,6 @@
 # Marginalia's design
 
-What Marginalia is meant to do, and why. Each part says where it stands:
-
-- **Built**: in the code today.
-- **Planned**: decided, not built.
+What Marginalia is meant to do, and why. Everything marked **Built** is in the code today. What isn't decided is at the end.
 
 When the code and this document disagree on a **Built** part, the code is right and this document needs fixing.
 
@@ -38,13 +35,14 @@ A document has numbered versions. A word-by-word diff moves each thread to its w
 
 If the words come back later, so does the thread.
 
-## Drafts and publishing (Planned)
+## Drafts and publishing (Built)
 
-Today every save is a new version. Instead, an Editor writes a draft and publishes it.
+An Editor writes a draft and publishes it as the next version.
 
 - Each Editor has a draft of their own. Others see that they are editing, not the text.
 - When someone else publishes first, the draft says so and takes in their changes. Edits to different passages combine by
-  themselves. If both changed the same passage, the Editor sees both and chooses.
+  themselves. If both changed the same passage, the Editor sees both and chooses. A passage is a sentence, or a line without
+  one.
 
 There are two ways to publish:
 
@@ -54,23 +52,24 @@ There are two ways to publish:
 | After version 3 | version 4, marked "Small fix" | version 4 |
 | Threads | stay as they are | reviewed first |
 
-Both take the next whole number, so the stored versions and the file names stay as they are. Versions from before this have no
+Both take the next whole number, so the stored versions and the file names stay as they are. Versions from before 0.3 have no
 mark and count as revisions.
 
 If a small fix changes words a thread is on, Marginalia suggests a revision instead.
 
-### Pending fixes (Planned)
+### Pending fixes (Built)
 
 A typo doesn't need a version of its own. **Pending fixes** is one list per document, which every Editor sees and can add to.
 A larger rewrite stays in the Editor's own draft, which only they see.
 
+- An Editor selects words, presses **Fix** and writes the new ones, as Markdown. Two fixes can't change the same words.
 - A fix shows the old and the new words and who made it. Any Editor can take one off the list.
 - Any Editor can publish the list as one small fix. Whoever publishes a revision can take the fixes along.
 - The version's note names the people whose fixes are in it.
 - If the text under a fix changed meanwhile, the fix says so and stays out until an Editor redoes or removes it.
 - Everyone else sees the published text only.
 
-### Reviewing the threads (Planned)
+### Reviewing the threads (Built)
 
 Before a revision goes out, the Editor sees every thread with a suggestion:
 
@@ -80,14 +79,14 @@ Before a revision goes out, the Editor sees every thread with a suggestion:
 | Resolved, words unchanged | keep |
 | Resolved, words changed or gone | remove |
 
-The rules work without the agent. The agent can be asked for more, such as "the new text answers this question". The Editor
-always decides. The review looks at the final text, after other people's changes were taken in.
+The rules work without the agent. The agent can be asked for more, such as "Which threads does my draft settle?". It reads the
+draft only while a question about it waits, and the answer goes to its Editor alone, who always decides. The review looks at the final text, after other people's changes were taken in.
 
-### Removed threads (Planned)
+### Removed threads (Built)
 
 A removed thread leaves the text and the margin and goes to **Removed threads**, at the end of the document. It shows its
-summary and "Added in version 1, removed in version 4", and opens to the full discussion. An Editor can put it back. In the
-versions before its removal it still shows in its place.
+summary and "Added in version 1, removed in version 4", and opens to the full discussion. An Editor can put it back. Until then
+nobody can add to it. In the versions before its removal it still shows in its place.
 
 The line near changed words then remains only for a thread that was kept although its words are gone.
 
@@ -96,8 +95,7 @@ The line near changed words then remains only for a thread that was kept althoug
 The copy goes one way, from Pi Roam to the repository. Nothing is merged back, so there are no conflicts to solve. An import
 makes a new document from a copy, to restore or to look at a discussion.
 
-The agent can also write the same files once, and makes the document of an import. Small fixes, removed threads and their
-entries come with step 6.
+The agent can also write the same files once, and makes the document of an import.
 
 ### Files
 
@@ -165,10 +163,10 @@ log:
   flat list however deep the side threads go.
 - `position` is where the selected words start and end in the text of version `started_in`, counted as people read it,
   without Markdown marks. When the words occur more than once, an import takes the ones closest to it.
-- The types are `comment`, `resolve`, `summary` and `reopen`, and later `remove` and `restore`. A `summary` is one written
+- The types are `comment`, `resolve`, `summary`, `reopen`, `remove` and `restore`. A `summary` is one written
   after the thread was resolved, such as the agent's; the newest one counts. A reply adds a `reopen` before it for every
   resolved level it reopens: its own and those above.
-- `status` is worked out from the log, so that a reader needn't. An import ignores it.
+- `status` is `open`, `resolved` or `removed`. It is worked out from the log, so that a reader needn't. An import ignores it.
 - `selected_text`, `author`, `timestamp` and `text` are named as in [Sidemark](https://sidemark.org/specification.html). The
   format isn't Sidemark's: that has no side threads with a summary of their own.
 
@@ -181,6 +179,7 @@ These fields are there only when they apply:
 |---|---|---|
 | `diagram: true` | the thread | it is on a whole diagram, whose source is the `selected_text` |
 | `version` | a comment | the version its author was reading; comments from before this was recorded have none |
+| `version` | a `remove` entry | the version that no longer had the thread |
 | `reply_to` | a comment | the comment it answers, on the same level |
 | `quote` | a comment | the words it picks out of the comment it answers, or of the one whose side thread it is in |
 | `question` | a comment | the `text` is the agent's answer to this question, and `author` is who posted it |
@@ -220,14 +219,14 @@ setting says so, and that in a public repository this is everyone. It doesn't fi
 
 The roles are Pi Roam's, given in **Share** to a person, a group or through an invite link. Each includes the ones above it.
 
-| Role | Built | Planned |
-|---|---|---|
-| Viewer | read the text, threads, summaries and old versions | read removed threads |
-| Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases | |
-| Editor | change the text, add canvases, **Sync now** | drafts, pending fixes, publishing, removing threads and putting them back |
-| Admin | share the document, choose where it syncs, turn on pushing | |
+| Role | May |
+|---|---|
+| Viewer | read the text, threads, summaries, old versions and removed threads |
+| Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases |
+| Editor | write a draft, add and publish pending fixes, publish, remove threads and put them back, add canvases, **Sync now** |
+| Admin | share the document, choose where it syncs, turn on pushing |
 
-The agent comments, resolves and changes the text only when a person asks. The same will hold for publishing and removing.
+The agent comments, resolves, publishes and removes threads only when a person asks. It doesn't see the pending fixes.
 
 ### Asking the agent (Built)
 
@@ -297,7 +296,7 @@ Five things rested on Pi Roam's code and had never been run. All five work, and 
 3. Syncing by itself. (Built)
 4. Syncing to a branch, with pushing. (Built)
 5. Asking the agent with approval, and the three permissions. (Built)
-6. Drafts, pending fixes, publishing, the review and removed threads.
+6. Drafts, pending fixes, publishing, the review and removed threads. (Built)
 
 ## Still open
 

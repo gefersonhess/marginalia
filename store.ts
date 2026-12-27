@@ -32,6 +32,8 @@ import {
 	archiveFrom,
 	archiveOf,
 	filesOf,
+	nameOf,
+	removalIn,
 	summariesIn,
 } from "./archive.ts";
 import {
@@ -39,14 +41,17 @@ import {
 	Author,
 	Comment,
 	DocumentId,
+	Draft,
 	Files,
+	Fix,
 	LevelId,
 	LogEntry,
 	NewComment,
+	NewFix,
 	NewThread,
 	NewVersion,
 	Place,
-	Summary,
+	type Summary,
 	Sync,
 	SyncProblem,
 	SyncTarget,
@@ -55,14 +60,17 @@ import {
 	VersionNumber,
 	Wait,
 } from "./contract.ts";
+import { placed } from "./fixes.ts";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
-import { CommentsV1, VersionsV1 } from "./stored-v1.ts";
+import { CommentsV1, LogV1, ThreadsV1, VersionsV1 } from "./stored-v1.ts";
 import { blockAt, type DocumentText, documentText, oneLine, trimmed } from "./text.ts";
 import { Comparison, type Range } from "./words.ts";
 
 const Id = str({ min: 1 });
 const OfDocument = obj({ document: DocumentId });
+type OfDocument = Static<typeof OfDocument>;
+const OfPerson = obj({ document: DocumentId, person: PersonId });
 const OfLevel = obj({ document: DocumentId, level: LevelId });
 const BySummary = obj({ document: DocumentId, author: Author, level: LevelId, text: str() });
 /** `person`: whose answer a comment may post. */
@@ -72,7 +80,7 @@ const Hashes = arr(obj({ path: str(), hash: str() }));
 
 /** Every document's discussion. It checks no caller: the kind's ticks admitted them. */
 export const DiscussionStore = marginaliaPlugin.local("store", {
-	version: 3,
+	version: 4,
 	params: {},
 	members: {
 		versions: queries(Version, { ofDocument: OfDocument }),
@@ -80,7 +88,7 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		places: queries(Place, { ofDocument: OfDocument }),
 		comments: queries(Comment, { ofDocument: OfDocument }),
 		log: queries(LogEntry, { ofDocument: OfDocument }),
-		answers: queries(Answer, { ofPerson: obj({ document: DocumentId, person: PersonId }) }),
+		answers: queries(Answer, { ofPerson: OfPerson }),
 		waits: queries(Wait, { ofDocument: OfDocument }),
 		setWaiting: method(obj({ document: DocumentId, subject: Id, isWaiting: bool() }), nul()),
 		syncs: queries(Sync, { ofDocument: OfDocument }),
@@ -102,7 +110,16 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		dueSyncs: method(obj({ before: EpochMs }), arr(DocumentId)),
 		create: method(obj({ document: DocumentId, markdown: str(), author: Author }), nul()),
 		restore: method(obj({ document: DocumentId, files: Files }), nul()),
-		save: method(obj({ document: DocumentId, author: Author, draft: NewVersion }), obj({ version: VersionNumber })),
+		publish: method(obj({ ...By, next: NewVersion }), obj({ version: VersionNumber })),
+		putBack: method(obj({ document: DocumentId, author: Author, thread: Id }), nul()),
+		drafts: queries(obj({ person: PersonId, name: str() }), { ofDocument: OfDocument }),
+		draft: method(OfPerson, union([Draft, nul()])),
+		draftFor: method(obj({ document: DocumentId, answer: Id }), union([Draft, nul()])),
+		saveDraft: method(obj({ document: DocumentId, person: PersonId, name: str(), draft: Draft }), nul()),
+		dropDraft: method(OfPerson, nul()),
+		fixes: queries(Fix, { ofDocument: OfDocument }),
+		addFix: method(obj({ document: DocumentId, author: Author, fix: NewFix }), nul()),
+		dropFix: method(obj({ document: DocumentId, fix: Id }), nul()),
 		source: method(
 			obj({ document: DocumentId, version: opt(VersionNumber) }),
 			obj({ version: VersionNumber, markdown: str() }),
@@ -123,9 +140,10 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 	},
 });
 
-const Versions = evolveTable(VersionsV1, (t) =>
+const VersionsV2 = evolveTable(VersionsV1, (t) =>
 	t.json("author", json(Author, { version: 2, migrate: (old) => old as Author })),
 );
+const Versions = evolveTable(VersionsV2, (t) => t.add("isSmallFix", opt(bool())));
 
 const Sources = marginaliaPlugin.table("sources", {
 	version: 1,
@@ -133,11 +151,7 @@ const Sources = marginaliaPlugin.table("sources", {
 	key: ["document", "version"],
 });
 
-const Threads = marginaliaPlugin.table("threads", {
-	version: 1,
-	columns: { document: DocumentId, thread: str(), summary: json(Summary, { version: 1 }) },
-	key: ["document", "thread"],
-});
+const Threads = evolveTable(ThreadsV1, (t) => t.add("removedIn", opt(int())));
 
 const Places = marginaliaPlugin.table("places", {
 	version: 1,
@@ -149,10 +163,18 @@ const Comments = evolveTable(CommentsV1, (t) =>
 	t.json("row", json(Comment, { version: 2, migrate: (old) => old as Comment })),
 );
 
-const Log = marginaliaPlugin.table("log", {
+const Log = evolveTable(LogV1, (t) => t.json("row", json(LogEntry, { version: 2, migrate: (old) => old as LogEntry })));
+
+const Drafts = marginaliaPlugin.table("drafts", {
 	version: 1,
-	columns: { document: DocumentId, entry: str(), row: json(LogEntry, { version: 1 }) },
-	key: ["document", "entry"],
+	columns: { document: DocumentId, person: PersonId, name: str(), base: int(), markdown: str() },
+	key: ["document", "person"],
+});
+
+const Fixes = marginaliaPlugin.table("fixes", {
+	version: 1,
+	columns: { document: DocumentId, fix: str(), row: json(Fix, { version: 1 }) },
+	key: ["document", "fix"],
 });
 
 const Syncs = marginaliaPlugin.table("syncs", {
@@ -196,29 +218,36 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const syncs = self.table(Syncs);
 		const answers = self.table(Answers);
 		const waits = self.table(Waits);
+		const drafts = self.table(Drafts);
+		const fixes = self.table(Fixes);
 
-		const placesOf = ({ document }: { readonly document: DocumentId }) =>
+		const placesOf = ({ document }: OfDocument) =>
 			query(Places)
 				.where((r) => eq(r.document, document))
 				.orderBy((r) => r.thread, "asc")
 				.orderBy((r) => r.version, "asc");
 
-		const versionsOf = ({ document }: { readonly document: DocumentId }) =>
+		const versionsOf = ({ document }: OfDocument) =>
 			query(Versions)
 				.where((r) => eq(r.document, document))
 				.orderBy((r) => r.version, "asc");
-		const threadsOf = ({ document }: { readonly document: DocumentId }) =>
+		const threadsOf = ({ document }: OfDocument) =>
 			query(Threads)
 				.where((r) => eq(r.document, document))
 				.orderBy((r) => r.thread, "asc");
-		const commentsOf = ({ document }: { readonly document: DocumentId }) =>
+		const commentsOf = ({ document }: OfDocument) =>
 			query(Comments)
 				.where((r) => eq(r.document, document))
 				.orderBy((r) => r.comment, "asc");
-		const logOf = ({ document }: { readonly document: DocumentId }) =>
+		const logOf = ({ document }: OfDocument) =>
 			query(Log)
 				.where((r) => eq(r.document, document))
 				.orderBy((r) => r.entry, "asc");
+
+		const fixesOf = ({ document }: OfDocument) =>
+			query(Fixes)
+				.where((r) => eq(r.document, document))
+				.orderBy((r) => r.fix, "asc");
 
 		const latest = async (tx: Tx, document: DocumentId): Promise<number> => {
 			const newest = query(Versions)
@@ -238,9 +267,20 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (sync !== undefined) tx.update(syncs, { document }, { changes: sync.changes + 1, changedAt: epochNow() });
 		};
 
-		const putVersion = (tx: Tx, document: DocumentId, version: number, markdown: string, by: Author, note = "") => {
-			tx.put(versions, { document, version, author: by, note, at: epochNow() });
-			tx.put(sources, { document, version, markdown });
+		const putVersion = (tx: Tx, { markdown, ...row }: Omit<Archive["versions"][number], "at"> & OfDocument) => {
+			tx.put(versions, { ...row, at: epochNow() });
+			tx.put(sources, { document: row.document, version: row.version, markdown });
+		};
+
+		const draftOf = async (tx: Tx, document: DocumentId, person: PersonId) => {
+			const draft = await tx.get(drafts, { document, person });
+			return draft === undefined ? null : { base: draft.base, markdown: draft.markdown };
+		};
+
+		const threadOf = async (tx: Tx, document: DocumentId, thread: string) => {
+			const row = await tx.get(threads, { document, thread });
+			if (row === undefined) throw gone(`thread ${thread}`);
+			return row;
 		};
 
 		const putPlace = (tx: Tx, document: DocumentId, place: Place) =>
@@ -255,6 +295,17 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			return [comment.row, ...(await chain(tx, document, comment.row.level))];
 		};
 
+		/** `chain`, refused for a removed thread: it stays as it was until someone puts it back. */
+		const inText = async (tx: Tx, document: DocumentId, level: string) => {
+			const levels = await chain(tx, document, level);
+			if ((await threadOf(tx, document, levels[0]!.thread)).removedIn !== undefined) {
+				throw invalid("args", "marginalia: this thread was removed from the text", {
+					message: messages.message("wasRemoved"),
+				});
+			}
+			return levels;
+		};
+
 		const levelOf = async (tx: Tx, document: DocumentId, level: string) => (await chain(tx, document, level))[0]!;
 
 		const setSummary = (tx: Tx, document: DocumentId, level: Thread | Comment, summary: Summary) => {
@@ -266,7 +317,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			tx: Tx,
 			document: DocumentId,
 			{ thread, ...of }: Thread | Comment,
-			what: Pick<LogEntry, "type" | "author" | "summary">,
+			what: Pick<LogEntry, "type" | "author" | "summary" | "version">,
 		) => {
 			const entry = uuidv7();
 			const level = "comment" in of ? of.comment : thread;
@@ -326,6 +377,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					ofDocument: logOf,
 				},
 			),
+			drafts: self.queries(
+				drafts,
+				{ map: ({ person, name }) => ({ person, name }) },
+				{ ofDocument: ({ document }) => query(Drafts).where((r) => eq(r.document, document)) },
+			),
+			// The key: the document fixed, then `fix`, whose ids rise with time.
+			fixes: self.queries(fixes, { map: ({ row }) => row }, { ofDocument: fixesOf }),
 			syncs: self.queries(
 				syncs,
 				{
@@ -365,14 +423,9 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 			files: ({ document, name }, ctx) =>
 				self.tx(async (tx) => {
-					const rowsOf = async <T>(rows: AsyncIterable<T>) => {
-						const all: T[] = [];
-						for await (const row of rows) all.push(row);
-						return all;
-					};
 					const texts = new Map(
 						(
-							await rowsOf(
+							await allOf(
 								tx.rows(
 									sources,
 									query(Sources).where((r) => eq(r.document, document)),
@@ -384,15 +437,15 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						{
 							document,
 							name,
-							versions: (await rowsOf(tx.rows(versions, versionsOf({ document })))).map(
+							versions: (await allOf(tx.rows(versions, versionsOf({ document })))).map(
 								({ document: _, ...row }) => ({ ...row, markdown: texts.get(row.version)! }),
 							),
 						},
 						{
-							threads: await rowsOf(tx.rows(threads, threadsOf({ document }))),
-							places: (await rowsOf(tx.rows(places, placesOf({ document })))).map(({ place }) => place),
-							comments: (await rowsOf(tx.rows(comments, commentsOf({ document })))).map(({ row }) => row),
-							log: (await rowsOf(tx.rows(log, logOf({ document })))).map(({ row }) => row),
+							threads: await allOf(tx.rows(threads, threadsOf({ document }))),
+							places: (await allOf(tx.rows(places, placesOf({ document })))).map(({ place }) => place),
+							comments: (await allOf(tx.rows(comments, commentsOf({ document })))).map(({ row }) => row),
+							log: (await allOf(tx.rows(log, logOf({ document })))).map(({ row }) => row),
 						},
 					);
 					const sync = await tx.get(syncs, { document });
@@ -449,7 +502,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			create: ({ document, markdown, author }, ctx) =>
 				self.tx(async (tx) => {
-					if ((await latest(tx, document)) === 0) putVersion(tx, document, 1, markdown, author);
+					if ((await latest(tx, document)) === 0)
+						putVersion(tx, { document, version: 1, markdown, author, note: "" });
 					return null;
 				}, ctx),
 			restore: ({ document, files }, ctx) =>
@@ -470,20 +524,22 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						const summaries = summariesIn(entries);
 						const summaryOf = (level: string): Summary =>
 							summaries.has(level) ? { text: summaries.get(level)!, waiting: false } : null;
-						tx.put(threads, { document, thread, summary: summaryOf(name) });
+						const removedIn = removalIn(entries);
+						tx.put(threads, {
+							document,
+							thread,
+							summary: summaryOf(name),
+							...(removedIn === undefined ? {} : { removedIn }),
+						});
 						const first = placeAt(texts.get(on.version)!, thread, on.version, on);
 						for (const place of placesFrom(first, texts, compare)) putPlace(tx, document, place);
 						for (const entry of entries) {
 							const id = ids.get(entry.id)!;
 							const level = ids.get(entry.level)!;
 							if (entry.type !== "comment") {
-								const { type, author, at, summary } = entry;
+								const { id: _, author, at, ...what } = entry;
 								if (author === undefined || at === undefined) continue;
-								tx.put(log, {
-									document,
-									entry: id,
-									row: { entry: id, thread, level, type, author, summary, at },
-								});
+								tx.put(log, { document, entry: id, row: { ...what, entry: id, thread, level, author, at } });
 								continue;
 							}
 							const { type: _, id: name, attached, body, ...said } = entry;
@@ -508,17 +564,48 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					const number = version ?? (await latest(tx, document));
 					return { version: number, markdown: await sourceOf(tx, document, number) };
 				}, ctx),
-			save: ({ document, author, draft: { base, markdown, note } }, ctx) =>
+			publish: ({ document, author, person, next }, ctx) =>
 				self.tx(async (tx) => {
+					const { base, markdown, note = "", isSmallFix = false, remove = [], fixes: ids = [], isDraft } = next;
 					const newest = await latest(tx, document);
 					if (newest !== base) {
 						throw invalid("args", `marginalia: version ${newest} is newer than ${base}; read it and try again`, {
 							message: messages.message("newerVersion"),
 						});
 					}
+					if (isSmallFix && remove.length > 0)
+						throw invalid("args", "marginalia: a small fix removes no threads; publish a revision");
+					const pending = await allOf(tx.rows(fixes, fixesOf({ document })));
+					const taken = ids.map((id) => {
+						const found = pending.find(({ fix }) => fix === id);
+						if (found === undefined) throw gone(`fix ${id}`);
+						return found.row;
+					});
 					const version = newest + 1;
-					putVersion(tx, document, version, markdown, author, note);
+					const by =
+						taken.length === 0
+							? ""
+							: `Fixes by ${[...new Set(taken.map((fix) => nameOf(fix.author)))].join(", ")}`;
+					putVersion(tx, {
+						document,
+						version,
+						markdown,
+						author,
+						note: [note, by].filter((part) => part !== "").join(". "),
+						...(isSmallFix && { isSmallFix }),
+					});
 					await countChange(tx, document);
+					for (const fix of ids) tx.delete(fixes, { document, fix });
+					const rest = pending.filter(({ fix }) => !ids.includes(fix)).map(({ row }) => row);
+					if (rest.length > 0) {
+						const places = placed(rest, await sourceOf(tx, document, newest), markdown);
+						for (const fix of rest) {
+							const place = places.find((each) => each.fix === fix);
+							const row = place ? { ...fix, start: place.start, end: place.end } : { ...fix, isStale: true };
+							tx.update(fixes, { document, fix: fix.fix }, { row });
+						}
+					}
+					if (isDraft && person !== undefined) tx.delete(drafts, { document, person });
 					const lastSeen = new Map<string, Place>();
 					for await (const { place } of tx.rows(places, placesOf({ document })))
 						if (place.quote !== null) lastSeen.set(place.thread, place);
@@ -531,7 +618,67 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						}
 						putPlace(tx, document, followed(last, since.get(last.version)!, version, text));
 					}
+					for (const thread of new Set(remove)) {
+						const { summary, removedIn } = await threadOf(tx, document, thread);
+						if (removedIn !== undefined) continue;
+						tx.update(threads, { document, thread }, { removedIn: version });
+						await record(tx, document, { thread, summary }, { type: "remove", author, summary: "", version });
+					}
 					return { version };
+				}, ctx),
+			putBack: ({ document, author, thread }, ctx) =>
+				self.tx(async (tx) => {
+					const { removedIn, ...row } = await threadOf(tx, document, thread);
+					if (removedIn === undefined) return null;
+					tx.put(threads, row);
+					await record(tx, document, row, { type: "restore", author, summary: "" });
+					return null;
+				}, ctx),
+			draft: ({ document, person }, ctx) => self.tx((tx) => draftOf(tx, document, person), ctx),
+			draftFor: ({ document, answer }, ctx) =>
+				self.tx(async (tx) => {
+					const asked = await tx.get(answers, { document, answer });
+					return asked === undefined || asked.row.body !== null ? null : draftOf(tx, document, asked.person);
+				}, ctx),
+			saveDraft: ({ document, person, name, draft: { base, markdown } }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await sourceOf(tx, document, base)) === markdown) tx.delete(drafts, { document, person });
+					else tx.put(drafts, { document, person, name, base, markdown });
+					return null;
+				}, ctx),
+			dropDraft: ({ document, person }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(drafts, { document, person });
+					return null;
+				}, ctx),
+			addFix: ({ document, author, fix: { version, start, end, after } }, ctx) =>
+				self.tx(async (tx) => {
+					const newest = await latest(tx, document);
+					if (version !== newest) {
+						throw invalid("args", `marginalia: version ${newest} is newer than ${version}`, {
+							message: messages.message("newerVersion"),
+						});
+					}
+					const before = (await sourceOf(tx, document, version)).slice(start, end);
+					if (before.trim() === "" || before === after) {
+						throw invalid("args", "marginalia: the fix changes no words", {
+							message: messages.message("noFix"),
+						});
+					}
+					for await (const { row } of tx.rows(fixes, fixesOf({ document }))) {
+						if (row.isStale || row.end <= start || end <= row.start) continue;
+						throw invalid("args", "marginalia: a pending fix already changes these words", {
+							message: messages.message("fixedAlready"),
+						});
+					}
+					const fix = uuidv7();
+					tx.put(fixes, { document, fix, row: { fix, author, start, end, before, after, isStale: false } });
+					return null;
+				}, ctx),
+			dropFix: ({ document, fix }, ctx) =>
+				self.tx(async (tx) => {
+					tx.delete(fixes, { document, fix });
+					return null;
 				}, ctx),
 
 			startThread: ({ document, author, person, thread: { version, start, end, ...says } }, ctx) =>
@@ -581,7 +728,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							});
 						}
 					}
-					const levels = await chain(tx, document, level);
+					const levels = await inText(tx, document, level);
 					for (const each of levels) await reopened(tx, document, each, author);
 					const comment = uuidv7();
 					const { thread } = levels[0]!;
@@ -611,7 +758,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 
 			resolve: ({ document, author, level, text }, ctx) =>
 				self.tx(async (tx) => {
-					const found = await levelOf(tx, document, level);
+					const found = (await inText(tx, document, level))[0]!;
 					const summary = text.trim();
 					const isResolved = found.summary !== null;
 					if (isResolved && summary === "") return null;
@@ -621,7 +768,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				}, ctx),
 			reopen: ({ document, author, level }, ctx) =>
 				self.tx(async (tx) => {
-					await reopened(tx, document, await levelOf(tx, document, level), author);
+					await reopened(tx, document, (await inText(tx, document, level))[0]!, author);
 					return null;
 				}, ctx),
 			setAsked: ({ document, comment, asked }, ctx) =>
@@ -677,6 +824,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			forget: ({ persons }, ctx) =>
 				self.tx(async (tx) => {
 					tx.deleteWhere(answers, (r) => inArray(r.person, persons));
+					tx.deleteWhere(drafts, (r) => inArray(r.person, persons));
 					return null;
 				}, ctx),
 			clear: ({ document }, ctx) =>
@@ -690,10 +838,18 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.deleteWhere(log, (r) => eq(r.document, document));
 					tx.deleteWhere(answers, (r) => eq(r.document, document));
 					tx.deleteWhere(waits, (r) => eq(r.document, document));
+					tx.deleteWhere(drafts, (r) => eq(r.document, document));
+					tx.deleteWhere(fixes, (r) => eq(r.document, document));
 					return null;
 				}, ctx),
 		};
 	});
+}
+
+async function allOf<T>(rows: AsyncIterable<T>): Promise<readonly T[]> {
+	const all: T[] = [];
+	for await (const row of rows) all.push(row);
+	return all;
 }
 
 function placeAt(text: DocumentText, thread: string, version: number, range: Range): Place {

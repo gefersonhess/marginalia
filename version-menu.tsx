@@ -17,7 +17,7 @@ export function VersionMenu() {
 			<Popover.Portal>
 				<Popover.Positioner align="start">
 					<Popover.Popup className={styles.versions}>
-						{doc.versions.toReversed().map(({ version, author, note, at }) => {
+						{doc.versions.toReversed().map(({ version, author, note, at, isSmallFix }) => {
 							const here = doc.threadsIn(version).filter(({ place }) => place.quote !== null);
 							const changed = here.filter(({ id }) => doc.changedAfter(id, version) !== undefined).length;
 							const threads = t("threads", here.length);
@@ -28,6 +28,7 @@ export function VersionMenu() {
 							return (
 								<button aria-current={version === view.version} key={version} onClick={choose} type="button">
 									<strong>{t(version === doc.latest ? "currentVersion" : "version", version)}</strong>
+									{isSmallFix && <small>{t("smallFix")}</small>}
 									<small>{t("versionBy", day(at), author.kind === "agent" ? t("agent") : author.name)}</small>
 									{note && <span>{note}</span>}
 									<small>{changed > 0 ? t("threadsChangedLater", threads, changed) : threads}</small>

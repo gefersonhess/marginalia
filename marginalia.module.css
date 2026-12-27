@@ -795,3 +795,74 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+.clash,
+.fixes {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.clash {
+	padding-block-end: var(--semantic-dimension-space-padding-medium);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.rows {
+	display: grid;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.rows li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-large);
+	padding-block: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.rows li > :first-child {
+	display: grid;
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.rows li > :last-child {
+	flex: none;
+}
+
+.rows small {
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.rows :is(ins, del) {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.rows del {
+	color: var(--semantic-color-text-secondary);
+}
+
+.rows ins {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	text-decoration: none;
+}
+
+.removed {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin-block-start: var(--semantic-dimension-space-gap-large);
+	padding-block-start: var(--semantic-dimension-space-padding-large);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.view .removed .settled {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.removed .settledTitle {
+	color: inherit;
+}

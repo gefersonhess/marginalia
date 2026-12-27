@@ -41,7 +41,7 @@ export type ArchivedComment = { readonly type: "comment"; readonly id: string } 
 > & { readonly attached: string | null };
 
 /** Without an author and a time when a level was resolved before Marginalia recorded them. */
-export type ArchivedEvent = Pick<LogEntry, "type" | "level" | "summary"> &
+export type ArchivedEvent = Pick<LogEntry, "type" | "level" | "summary" | "version"> &
 	Partial<Pick<LogEntry, "author" | "at">> & { readonly id: string };
 
 export type ArchiveFile = { readonly path: string; readonly content: string };
@@ -103,6 +103,7 @@ function logOf(thread: Thread, comments: readonly Comment[], log: readonly LogEn
 				author: row.author,
 				at: row.at,
 				summary: row.summary,
+				...(row.version === undefined ? {} : { version: row.version }),
 			},
 		})),
 		...unrecorded(thread, comments, log),
@@ -154,6 +155,14 @@ export function summariesIn(log: readonly ArchivedEntry[]): ReadonlyMap<string, 
 	return summaries;
 }
 
+const isRemoved = ({ log }: ArchivedThread) => removalIn(log) !== undefined;
+
+/** The version that removed the thread of `log`, unless someone put it back after. */
+export function removalIn(log: readonly ArchivedEntry[]): number | undefined {
+	const last = log.findLast(({ type }) => type === "remove" || type === "restore");
+	return last?.type === "remove" ? last.version : undefined;
+}
+
 const isResolved = ({ thread, log }: ArchivedThread) => summariesIn(log).has(thread);
 
 export function filesOf(archive: Archive): readonly ArchiveFile[] {
@@ -166,9 +175,10 @@ export function filesOf(archive: Archive): readonly ArchiveFile[] {
 			content: yaml({
 				document,
 				title: name,
-				versions: versions.map(({ version, author, note, at }) => ({
+				versions: versions.map(({ version, author, note, at, isSmallFix }) => ({
 					version,
 					...signed(author, at),
+					...(isSmallFix ? { small_fix: true } : {}),
 					...(note === "" ? {} : { note }),
 				})),
 			}),
@@ -199,7 +209,7 @@ function threadFile(thread: ArchivedThread): string {
 		...(on.diagram ? { diagram: true } : {}),
 		position: `${on.start}-${on.end}`,
 		started_in: on.version,
-		status: isResolved(thread) ? "resolved" : "open",
+		status: removalIn(log) !== undefined ? "removed" : isResolved(thread) ? "resolved" : "open",
 		log: log.map((entry) => ({
 			id: entry.id,
 			type: entry.type,
@@ -219,19 +229,28 @@ const saidIn = ({ author, at, replyTo, quote, question, version, attached, body 
 	text: body,
 });
 
-const happenedIn = ({ author, at, summary }: ArchivedEvent) => ({
+const happenedIn = ({ author, at, version, summary }: ArchivedEvent) => ({
 	...(author === undefined || at === undefined ? {} : signed(author, at)),
+	...(version === undefined ? {} : { version }),
 	...(summary === "" ? {} : { summary }),
 });
 
 function indexOf({ name, versions, threads }: Archive): string {
 	const latest = versions.at(-1)?.version ?? 0;
-	const [open, resolved] = [threads.filter((t) => !isResolved(t)), threads.filter(isResolved)];
+	const removed = threads.filter(isRemoved);
+	const inText = threads.filter((thread) => !isRemoved(thread));
+	const [open, resolved] = [inText.filter((thread) => !isResolved(thread)), inText.filter(isResolved)];
 	const row = (thread: ArchivedThread) => {
 		const comments = thread.log.filter((entry) => entry.type === "comment");
 		const people = [...new Set(comments.map(({ author }) => nameOf(author)))].join(", ");
 		const summary = oneLine(summariesIn(thread.log).get(thread.thread) ?? "");
-		const facts = `\`${thread.thread}\` · ${counted(comments.length, "comment")} · ${people}`;
+		const removedIn = removalIn(thread.log);
+		const facts = [
+			`\`${thread.thread}\``,
+			counted(comments.length, "comment"),
+			people,
+			...(removedIn === undefined ? [] : [`added in version ${thread.on.version}, removed in version ${removedIn}`]),
+		].join(" · ");
 		return `- [${linkText(titleIn(thread))}](<${pathOf(thread)}>)\n  ${facts}${summary && `\n  **${summary}**`}`;
 	};
 	const list = (title: string, rows: readonly ArchivedThread[]) =>
@@ -239,11 +258,12 @@ function indexOf({ name, versions, threads }: Archive): string {
 	return paragraphs(
 		GENERATED,
 		`# ${oneLine(name)}`,
-		`Version ${latest} · ${open.length} open, ${resolved.length} resolved · [Current text](${NEWEST})`,
+		`Version ${latest} · ${open.length} open, ${resolved.length} resolved${removed.length === 0 ? "" : `, ${removed.length} removed`} · [Current text](${NEWEST})`,
 		"A discussion from [Marginalia](https://github.com/gefersonhess/marginalia). Read the decisions first, and open a " +
 			"thread's file for the reasons. An id such as `5d0e97a4c1b2` never changes, and is the same in every file.",
 		...list("Decisions", resolved),
 		...list("Open questions", open),
+		...list("Removed threads", removed),
 	);
 }
 
@@ -256,7 +276,7 @@ export type Listed = {
 /** What the list of all discussions says of one, from its `files`. */
 export function listed(folder: string, files: readonly ArchiveFile[]): Listed {
 	const { name, threads } = archiveOf(files);
-	return { folder, name, open: threads.filter((thread) => !isResolved(thread)).map(titleIn) };
+	return { folder, name, open: threads.filter((thread) => !isResolved(thread) && !isRemoved(thread)).map(titleIn) };
 }
 
 export function listOfAll(discussions: readonly Listed[]): string {
@@ -283,7 +303,7 @@ const cut = (text: string) => {
 	return line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX)}…` : line;
 };
 const titleIn = ({ on }: ArchivedThread) => (on.diagram ? "The diagram" : cut(on.quote));
-const nameOf = ({ kind, name }: Author) => (kind === "agent" ? AGENT : oneLine(name));
+export const nameOf = ({ kind, name }: Author) => (kind === "agent" ? AGENT : oneLine(name));
 const stamp = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/, "Z");
 
 /** What is wrong with a file someone changed by hand. */
@@ -299,7 +319,7 @@ const DiscussionFile = obj(
 	{
 		document: str(),
 		title: str({ min: 1 }),
-		versions: arr(obj({ version: int({ min: 1 }), ...Signed, note: opt(str()) }, open)),
+		versions: arr(obj({ version: int({ min: 1 }), ...Signed, note: opt(str()), small_fix: opt(bool()) }, open)),
 	},
 	open,
 );
@@ -340,11 +360,11 @@ export function archiveOf(files: readonly ArchiveFile[]): Archive {
 	};
 	const { document, title, versions: rows } = parsed(DISCUSSION, read(DISCUSSION), DiscussionFile);
 	if (rows.length === 0) throw new ArchiveError(DISCUSSION, "has no versions");
-	const versions = rows.map(({ version, note = "", ...by }, i) => {
+	const versions = rows.map(({ version, note = "", small_fix: isSmallFix, ...by }, i) => {
 		if (version !== i + 1) throw new ArchiveError(DISCUSSION, `its versions aren't 1 to ${rows.length} in order`);
 		const { author, at } = signature(DISCUSSION, `version ${version}`, by);
 		const markdown = read(pathOfVersion(version, rows.length)).replace(/\n$/, "");
-		return { version, author, note, at, markdown };
+		return { version, author, note, at, markdown, ...(isSmallFix && { isSmallFix }) };
 	});
 	const texts = versions.map(({ markdown }) => documentText(markdown));
 	const threads = [...contents].flatMap(([path, content]) =>
@@ -368,16 +388,18 @@ function threadOf(path: string, content: string, texts: readonly DocumentText[])
 	const log = file.log.map((entry): ArchivedEntry => {
 		const { id, type, in: level = thread, text: body = "", summary = "", reply_to: replyTo = null, ...row } = entry;
 		if (!levels.has(level)) throw new ArchiveError(path, `${id} is in ${level}, which no comment before it has`);
+		if (row.version !== undefined && row.version > texts.length)
+			throw new ArchiveError(path, `${id} is on version ${row.version}, which isn't there`);
+		const on = row.version === undefined ? {} : { version: row.version };
 		if (type !== "comment") {
-			if (type !== "resolve" && type !== "summary" && type !== "reopen")
-				throw new ArchiveError(path, `${id} has an unknown type: ${type}`);
+			if (!isEvent(type)) throw new ArchiveError(path, `${id} has an unknown type: ${type}`);
+			if (type === "remove" && row.version === undefined)
+				throw new ArchiveError(path, `${id} doesn't say which version removed the thread`);
 			const isSigned = row.author !== undefined || row.timestamp !== undefined;
-			return { type, id, level, summary, ...(isSigned ? signature(path, id, row) : {}) };
+			return { type, id, level, summary, ...on, ...(isSigned ? signature(path, id, row) : {}) };
 		}
 		if (replyTo !== null && levels.get(replyTo) !== level)
 			throw new ArchiveError(path, `${id} replies to ${replyTo}, which isn't before it on its level`);
-		if (row.version !== undefined && row.version > texts.length)
-			throw new ArchiveError(path, `${id} is on version ${row.version}, which isn't there`);
 		levels.set(id, level);
 		const { quote: words = "", question = "", canvas: attached = null } = row;
 		return {
@@ -390,12 +412,15 @@ function threadOf(path: string, content: string, texts: readonly DocumentText[])
 			question,
 			body,
 			attached,
-			...(row.version === undefined ? {} : { version: row.version }),
+			...on,
 		};
 	});
 	if (!log.some(({ type }) => type === "comment")) throw new ArchiveError(path, "has no comments");
 	return { thread, on: { ...range, version, quote, diagram }, log };
 }
+
+const EVENTS: ReadonlySet<string> = new Set<LogEntry["type"]>(["resolve", "summary", "reopen", "remove", "restore"]);
+const isEvent = (type: string): type is LogEntry["type"] => EVENTS.has(type);
 
 function parsed<S extends Schema>(path: string, content: string, schema: S): Static<S> {
 	let value: unknown;

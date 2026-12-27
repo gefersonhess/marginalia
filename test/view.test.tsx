@@ -75,6 +75,23 @@ const says = (words: string) => waitFor(() => assert.ok(openThread()?.textConten
 const write = async (page: ComponentPage, label: RegExp | string, text: string) =>
 	page.user.type(await page.screen.findByLabelText(label), text);
 
+const field = (page: ComponentPage) => page.screen.findByLabelText<HTMLTextAreaElement>("Document in Markdown");
+
+/** As a paste over all of it would. */
+async function replaceIn(area: HTMLTextAreaElement, text: string) {
+	area.focus();
+	area.select();
+	document.execCommand("insertText", false, text);
+	await waitFor(() => assert.equal(area.value, text));
+}
+
+/** Writes `markdown` as the reader's draft, and waits until it is kept. */
+async function editTo(page: ComponentPage, markdown: string) {
+	await press(page, "Edit text");
+	await replaceIn(await field(page), markdown);
+	await page.screen.findByText("Saved. Only you see it.");
+}
+
 async function started(page: ComponentPage, document: DocumentId, quote: string, body = `About ${quote}`) {
 	const acting = await held(page, document);
 	const { text } = documentText(TEXT);
@@ -249,22 +266,51 @@ describe("the agent", () => {
 });
 
 describe("versions", () => {
-	it("say before a save which threads stay behind, and show them on the old text after", async () => {
+	it("keep a thread the Editor kept beside its old text", async () => {
 		const { page, document: id } = await opened();
 		await started(page, id, "five times");
-		await press(page, "Edit text");
-		const field = await page.screen.findByLabelText<HTMLTextAreaElement>("Document in Markdown");
-		field.focus();
-		const start = field.value.indexOf("five times");
-		field.setSelectionRange(start, start + "five times".length);
-		await page.user.keyboard("with a delay");
-		await page.screen.findByText(/These threads stay with version 1.*five times/);
-		await press(page, "Save as version 2");
+		await editTo(page, TEXT.replace("five times", "with a delay"));
+		await press(page, "Publish…");
+		await page.screen.findByText("Open, words gone");
+		assert.equal(page.screen.getByRole("checkbox", { name: "Remove" }).getAttribute("aria-checked"), "false");
+		await press(page, "Publish");
 		await press(page, /Thread on “five times”, changed in version 2/);
 		await page.screen.findByText("Version 2 changed these words. Before:");
 		await press(page, "Open version 1");
 		await page.screen.findByText(/You're reading version 1/);
 		assert.equal(document.querySelector("article [data-marks]")?.textContent, "five times");
+	});
+
+	it("put a settled thread whose words went to the end, from where an Editor puts it back", async () => {
+		const { page, document: id } = await opened();
+		const { discussion, thread } = await started(page, id, "five times");
+		await discussion.resolve({ level: thread, summary: "A delay is better." }, context);
+		await editTo(page, TEXT.replace("five times", "with a delay"));
+		await press(page, "Publish…");
+		await page.screen.findByText("Resolved, words gone");
+		assert.equal(page.screen.getByRole("checkbox", { name: "Remove" }).getAttribute("aria-checked"), "true");
+		await press(page, "Publish");
+		const removed = within(await page.screen.findByRole("region", { name: "Removed threads" }));
+		removed.getByText("A delay is better.");
+		removed.getByText("Added in version 1, removed in version 2");
+		await page.user.click(removed.getByRole("button", { name: "1 comment" }));
+		await says("About five times");
+		assert.equal(within(openThread()).queryByRole("button", { name: "Reply to this thread" }), null);
+		await page.user.click(removed.getByRole("button", { name: "Put back" }));
+		await waitFor(() => assert.equal(page.screen.queryByRole("region", { name: "Removed threads" }), null));
+		await press(page, "Reply to this thread");
+	});
+
+	it("say that a small fix changes a thread's words, and are marked in the list", async () => {
+		const { page, document: id } = await opened();
+		await started(page, id, "five times");
+		await editTo(page, TEXT.replace("five times", "5 times"));
+		await press(page, "Publish…");
+		await page.user.click(await page.screen.findByRole("radio", { name: /Small fix/ }));
+		await page.screen.findByText(/This changes words that threads are on: “five times”/);
+		await press(page, "Publish");
+		await press(page, "Version 2");
+		await page.screen.findByText("Small fix");
 	});
 
 	it("stand beside a comment whose author read another one than the thread started in", async () => {
@@ -277,7 +323,7 @@ describe("versions", () => {
 		await write(page, "Reply to this thread", "On the first text.");
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
 		await said(2);
-		await (await held(page, id)).write.save({ base: 1, markdown: `${TEXT}\n\nMore.` }, context);
+		await (await held(page, id)).write.publish({ base: 1, markdown: `${TEXT}\n\nMore.` }, context);
 		await press(page, "Open version 2");
 		await press(page, "Reply to this thread");
 		await write(page, "Reply to this thread", "On the second text.");
@@ -295,15 +341,73 @@ describe("versions", () => {
 			[undefined, undefined, ", on version 2"],
 		);
 	});
+});
 
-	it("tell a writer that someone saved meanwhile", async () => {
+describe("a draft", () => {
+	it("is there again after closing it, until the Editor discards it", async () => {
+		const { page } = await opened();
+		await editTo(page, `${TEXT}\n\nMine.`);
+		await press(page, "Close");
+		assert.equal(page.screen.queryByText("Mine."), null, "only the published text shows");
+		await press(page, "Continue your draft");
+		assert.equal((await field(page)).value, `${TEXT}\n\nMine.`);
+		await press(page, "Discard draft");
+		await press(page, "Discard draft");
+		await button(page, "Edit text");
+	});
+
+	it("takes in what someone else publishes, and keeps the caret at its words", async () => {
 		const { page, document: id } = await opened();
-		await press(page, "Edit text");
-		await write(page, "Document in Markdown", "Mine. ");
-		await (await held(page, id)).write.save({ base: 1, markdown: `${TEXT}\n\nMore.` }, context);
-		await page.screen.findByText(/saved version 2 while you were editing/);
-		const field = page.screen.getByLabelText<HTMLTextAreaElement>("Document in Markdown");
-		assert.ok(field.value.includes("Mine. "), "what they wrote is kept");
+		await editTo(page, TEXT.replace("five times", "six times"));
+		const area = await field(page);
+		area.setSelectionRange(area.value.indexOf(" times"), area.value.indexOf(" times"));
+		await (await held(page, id)).write.publish({ base: 1, markdown: `Intro.\n\n${TEXT}` }, context);
+		await page.screen.findByText(/published version 2 meanwhile/);
+		assert.equal(area.value, `Intro.\n\n${TEXT.replace("five times", "six times")}`);
+		assert.equal(area.value.slice(area.selectionStart).slice(0, 6), " times");
+	});
+
+	it("asks which words to keep when both changed a sentence", async () => {
+		const { page, document: id } = await opened();
+		await editTo(page, TEXT.replace("five times", "six times"));
+		await (await held(page, id)).write.publish({ base: 1, markdown: TEXT.replace("five", "ten") }, context);
+		await page.screen.findByText("Failed jobs are retried ten times.");
+		await page.screen.findByText("Failed jobs are retried six times.");
+		await press(page, "Keep yours");
+		assert.equal((await field(page)).value, TEXT.replace("five times", "six times"));
+		await press(page, "Publish…");
+		await button(page, "Publish");
+	});
+});
+
+describe("pending fixes", () => {
+	it("start on selected words, show old and new, and go out together", async () => {
+		const { page } = await opened();
+		await select(page, "must");
+		await pick(page, "Fix");
+		const words = await page.screen.findByLabelText<HTMLTextAreaElement>("New words");
+		await waitFor(() => assert.equal(words.value, "must"));
+		await replaceIn(words, "should");
+		await press(page, "Add to pending fixes");
+		await press(page, "Show fixes");
+		const list = within(await page.screen.findByRole("region", { name: "1 pending fix" }));
+		assert.deepEqual([list.getByText("must").tagName, list.getByText("should").tagName], ["DEL", "INS"]);
+		await press(page, "Publish as version 2, a small fix");
+		await waitFor(() => assert.equal(document.querySelector("article strong")?.textContent, "should"));
+		assert.equal(page.screen.queryByText("1 pending fix"), null);
+	});
+
+	it("go along with a revision, unless its Editor leaves them", async () => {
+		const { page, document: id } = await opened();
+		const { write: writes } = await held(page, id);
+		const start = TEXT.indexOf("person");
+		await writes.addFix({ version: 1, start, end: start + 6, after: "human" }, context);
+		await editTo(page, `${TEXT}\n\nMore.`);
+		await press(page, "Publish…");
+		await page.screen.findByRole("checkbox", { name: "Take along 1 pending fix" });
+		await press(page, "Publish");
+		await page.screen.findByText(/a human looks at them/);
+		await page.screen.findByText("More.");
 	});
 });
 

@@ -104,7 +104,7 @@ describe("syncing to a folder", () => {
 			assert.match(list, /\[Job queue\]\(<job-queue\/README\.md>\) · 1 open question\n {2}- Failed jobs/);
 
 			await comment(ref, ctx, "Too few.");
-			await ref.save!({ base: 1, markdown: `${TEXT} Then a person looks.` }, ctx);
+			await ref.publish!({ base: 1, markdown: `${TEXT} Then a person looks.` }, ctx);
 			await synced(ref, ctx, ({ changes }) => changes === 2);
 			await ref.syncNow!({}, ctx);
 			await synced(ref, ctx);
@@ -139,7 +139,7 @@ describe("syncing to a folder", () => {
 			await ref.syncNow!({}, ctx);
 			await synced(ref, ctx);
 			await writeFile(inFolder("document.md"), `${TEXT}\n`.replaceAll("\n", "\r\n"));
-			await ref.save!({ base: 1, markdown: "New" }, ctx);
+			await ref.publish!({ base: 1, markdown: "New" }, ctx);
 			await ref.syncNow!({}, ctx);
 			assert.equal(
 				(await synced(ref, ctx, ({ changes, problem }) => changes === 0 || problem !== null))!.problem,

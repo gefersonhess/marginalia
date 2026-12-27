@@ -1,4 +1,4 @@
-import type { Element, Nodes, Text } from "hast";
+import type { Element, ElementContent, Nodes, Text } from "hast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { toHast } from "mdast-util-to-hast";
@@ -41,6 +41,39 @@ export function titleOf({ blocks }: DocumentText): string | undefined {
 
 export function blockAt({ blocks }: DocumentText, at: number): Block | undefined {
 	return blocks.findLast((block) => block.start <= at);
+}
+
+/** These hold their words between marks, so half of one can't be changed by itself. */
+const MARKED = new Set(["a", "code", "del", "em", "strong"]);
+
+/** Where the words at `range` are written in `markdown`, with the marks and escapes they can't be changed without. */
+export function sourceRange(markdown: string, { blocks }: DocumentText, range: Range): Range | undefined {
+	let found: Range | undefined;
+	const add = (start: number, end: number) => {
+		found = { start: Math.min(found?.start ?? start, start), end: Math.max(found?.end ?? end, end) };
+	};
+	const visit = (node: ElementContent, from: number, around: Range | undefined) => {
+		const to = from + textOf(node).length;
+		if (to <= range.start || from >= range.end) return;
+		const [start, end] = [node.position?.start.offset, node.position?.end.offset];
+		const written = start === undefined || end === undefined ? around : { start, end };
+		if (node.type !== "element") {
+			if (written === undefined) return;
+			const isAsRead = markdown.slice(written.start, written.end) === textOf(node);
+			if (isAsRead) add(written.start + Math.max(0, range.start - from), written.end - Math.max(0, to - range.end));
+			else add(written.start, written.end);
+			return;
+		}
+		if (written !== undefined && MARKED.has(node.tagName) && (range.start < from || range.end > to))
+			add(written.start, written.end);
+		let at = from;
+		for (const child of node.children) {
+			visit(child, at, written);
+			at += textOf(child).length;
+		}
+	};
+	for (const block of blocks) if (block.kind === "prose") visit(block.element, block.start, undefined);
+	return found;
 }
 
 export const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");

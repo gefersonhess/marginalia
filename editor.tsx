@@ -1,103 +1,176 @@
-import { Button, Input, TextArea } from "@earendil-works/elanor-react";
-import { type Access, ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import type { DocumentKind } from "./contract.ts";
+import { Button, TextArea } from "@earendil-works/elanor-react";
+import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Version } from "./contract.ts";
 import styles from "./marginalia.module.css";
-import { usePage } from "./page.ts";
+import { caretIn, merge, type Piece } from "./merge.ts";
+import { usePage, type Write } from "./page.ts";
 import { Prose } from "./prose.tsx";
+import { Publish } from "./publish.tsx";
 import { documentText } from "./text.ts";
-import { Comparison } from "./words.ts";
 
-/** Writes the document's next version, saying which threads it would leave behind. */
-export function Editor({ write }: { readonly write: Access<typeof DocumentKind.contract, "write"> }) {
-	const { t, doc, set, textOf } = usePage();
-	const [source, setSource] = useState<string | undefined>(undefined);
+const SAVE_AFTER = 500;
+
+type Base = { readonly version: number; readonly markdown: string };
+type Clash = { readonly pieces: readonly Piece[]; readonly next: Base };
+
+/** The reader's own draft of the next version. It is kept as they type, and takes in what others publish meanwhile. */
+export function Editor({ write }: { readonly write: Write }) {
+	const { t, doc, set } = usePage();
+	const { latest } = doc;
+	const [base, setBase] = useState<Base | undefined>(undefined);
+	const [source, setSource] = useState("");
 	const [saved, setSaved] = useState("");
-	const [base] = useState(doc.latest);
-	const [note, setNote] = useState("");
-	const [isLeaving, setIsLeaving] = useState(false);
-	const action = useAction(write);
-	const { overlap } = action;
-	const isChanged = source !== undefined && source !== saved;
+	const [clash, setClash] = useState<Clash | undefined>(undefined);
+	const [takenIn, setTakenIn] = useState<Version | undefined>(undefined);
+	const [step, setStep] = useState<"writing" | "publishing" | "discarding">("writing");
+	const field = useRef<HTMLTextAreaElement>(null);
+	const typed = useRef<string | undefined>(undefined);
+	const caret = useRef<number | undefined>(undefined);
+	const { error, overlap } = useAction(write);
+	const isUnsaved = source !== saved;
 
 	useEffect(() => {
-		void overlap((ctx) => write.source({ version: base }, ctx)).then((result) => {
-			if (result.kind !== "done") return;
-			setSaved(result.value.markdown);
-			setSource(result.value.markdown);
+		void overlap(async (ctx) => {
+			const kept = await write.draft({}, ctx);
+			const from = await write.source(kept === null ? {} : { version: kept.base }, ctx);
+			return { from, markdown: kept?.markdown ?? from.markdown };
+		}).then((result) => {
+			// A second read must not write over what was typed since the first.
+			if (result.kind !== "done" || typed.current !== undefined) return;
+			const { from, markdown } = result.value;
+			typed.current = markdown;
+			setSource(markdown);
+			setSaved(markdown);
+			setBase(from);
 		});
-	}, [write, base, overlap]);
+	}, [write, overlap]);
+
+	const save = useCallback(async () => {
+		if (base === undefined) return false;
+		const draft = { base: base.version, markdown: source };
+		const result = await overlap((ctx) => write.saveDraft(draft, ctx));
+		if (result.kind === "done") setSaved(draft.markdown);
+		return result.kind === "done";
+	}, [base, source, write, overlap]);
 	useEffect(() => {
-		if (!isChanged) return;
+		if (!isUnsaved) return;
+		const timer = setTimeout(save, SAVE_AFTER);
 		const warn = (event: BeforeUnloadEvent) => event.preventDefault();
 		addEventListener("beforeunload", warn);
-		return () => removeEventListener("beforeunload", warn);
-	}, [isChanged]);
+		return () => {
+			clearTimeout(timer);
+			removeEventListener("beforeunload", warn);
+		};
+	}, [isUnsaved, save]);
 
-	const { latest } = doc;
-	const now = textOf(latest);
-	const draft = useDeferredValue(source ?? "");
-	const text = useMemo(() => documentText(draft), [draft]);
-	const leaving = useMemo(() => {
-		if (now === undefined || !isChanged) return [];
-		const comparison = new Comparison(now.text, text.text);
-		return doc
-			.threadsIn(latest)
-			.filter(({ place }) => place.quote !== null && !comparison.carry(place).found)
-			.map(({ place }) => (place.diagram ? t("theDiagram") : t("quoted", place.quote ?? "")));
-	}, [doc, latest, now, text, isChanged, t]);
-
-	const close = () => set({ isEditing: false });
-	const save = async () => {
-		if (source === undefined) return;
-		const draftNow = { base: latest, markdown: source, ...(note.trim() && { note: note.trim() }) };
-		const result = await action.run((ctx) => write.save(draftNow, ctx));
-		if (result.kind === "done") set({ isEditing: false, version: result.value.version });
+	const change = (text: string) => {
+		typed.current = text;
+		setSource(text);
 	};
-	const newer = latest > base ? doc.versions.at(-1) : undefined;
-	if (source === undefined) return <p className={styles.hint}>{action.error ?? t("loading")}</p>;
+	const settle = ({ pieces, next }: Clash) => {
+		if (pieces.some(({ text }) => text === undefined)) {
+			setClash({ pieces, next });
+			return;
+		}
+		if (field.current !== null && document.activeElement === field.current)
+			caret.current = caretIn(pieces, field.current.selectionStart);
+		setClash(undefined);
+		setBase(next);
+		change(pieces.map(({ text }) => text).join(""));
+		setStep("writing");
+	};
+	const settleLater = useRef(settle);
+	useEffect(() => {
+		settleLater.current = settle;
+	});
+	useEffect(() => {
+		if (base === undefined || clash !== undefined || latest <= base.version) return;
+		let isLate = false;
+		void overlap((ctx) => write.source({ version: latest }, ctx)).then((result) => {
+			if (isLate || result.kind !== "done") return;
+			const next = result.value;
+			setTakenIn(doc.versions.at(-1));
+			settleLater.current({ pieces: merge(base.markdown, typed.current ?? base.markdown, next.markdown), next });
+		});
+		return () => {
+			isLate = true;
+		};
+	}, [base, clash, latest, doc, write, overlap]);
+	useLayoutEffect(() => {
+		if (caret.current === undefined) return;
+		field.current?.setSelectionRange(caret.current, caret.current);
+		caret.current = undefined;
+	});
+
+	const draft = useDeferredValue(source);
+	const text = useMemo(() => documentText(draft), [draft]);
+	const close = () => set({ isEditing: false, asking: null, version: latest });
+	if (base === undefined) return <p className={styles.hint}>{error ?? t("loading")}</p>;
+	if (clash !== undefined) return <Clashes clash={clash} onSettle={settle} />;
+	const isChanged = source !== base.markdown;
+	if (step === "publishing" && base.version === latest)
+		return <Publish base={base.markdown} draft={source} onBack={() => setStep("writing")} write={write} />;
 	return (
 		<>
 			<div className={styles.bar}>
-				<strong>{t("editing", base)}</strong>
-				<Input
-					aria-label={t("whatChanged")}
-					className={styles.note}
-					maxLength={300}
-					onValueChange={setNote}
-					placeholder={t("whatChanged")}
-					value={note}
-				/>
-				{isLeaving ? (
+				<strong className={styles.current}>{t("yourDraftOf", latest + 1)}</strong>
+				{step === "discarding" ? (
 					<>
-						<span>{t("leaveQuestion")}</span>
-						<Button onClick={close} semantic="negative">
+						<span>{t("discardQuestion")}</span>
+						<Button
+							onClick={async () => {
+								if ((await overlap((ctx) => write.dropDraft({}, ctx))).kind === "done") close();
+							}}
+							semantic="negative"
+						>
 							{t("discard")}
 						</Button>
-						<Button hierarchy="tertiary" onClick={() => setIsLeaving(false)}>
+						<Button hierarchy="tertiary" onClick={() => setStep("writing")}>
 							{t("keepEditing")}
 						</Button>
 					</>
 				) : (
 					<>
-						<Button disabled={!isChanged} onClick={save} pending={action.pending}>
-							{t("saveAs", latest + 1)}
+						{isChanged && <span className={styles.hint}>{t(isUnsaved ? "savingDraft" : "draftSaved")}</span>}
+						<Button
+							onClick={async () => {
+								if (!isUnsaved || (await save())) setStep("publishing");
+							}}
+						>
+							{t("publishNext")}
 						</Button>
-						<Button hierarchy="tertiary" onClick={() => (isChanged ? setIsLeaving(true) : close())}>
-							{t("cancel")}
+						{isChanged && (
+							<Button hierarchy="tertiary" onClick={() => setStep("discarding")}>
+								{t("discard")}
+							</Button>
+						)}
+						<Button
+							hierarchy="tertiary"
+							onClick={async () => {
+								if (!isUnsaved || (await save())) close();
+							}}
+						>
+							{t("close")}
 						</Button>
 					</>
 				)}
 			</div>
-			<ErrorLine text={action.error} />
-			{newer && (
-				<p className={styles.warning} role="alert">
-					{t("savedMeanwhile", newer.author.kind === "agent" ? t("agent") : newer.author.name, newer.version)}
-				</p>
+			<ErrorLine text={error} />
+			{takenIn !== undefined && (
+				<output className={styles.warning}>
+					{t("takenIn", takenIn.author.kind === "agent" ? t("agent") : takenIn.author.name, takenIn.version)}
+				</output>
 			)}
-			{leaving.length > 0 && <p className={styles.warning}>{t("staysBehind", latest, leaving.join(", "))}</p>}
 			<div className={styles.panes}>
-				<TextArea aria-label={t("markdown")} autoFocus monospace onValueChange={setSource} value={source} />
+				<TextArea
+					aria-label={t("markdown")}
+					autoFocus
+					monospace
+					onValueChange={change}
+					ref={field}
+					value={source}
+				/>
 				<article aria-label={t("preview")} className={styles.text}>
 					{text.blocks.map((block) => (
 						<Prose block={block} key={block.start} />
@@ -105,5 +178,47 @@ export function Editor({ write }: { readonly write: Access<typeof DocumentKind.c
 				</article>
 			</div>
 		</>
+	);
+}
+
+const together = (theirs: string, mine: string) => `${theirs}${(theirs + mine).includes("\n") ? "\n\n" : " "}${mine}`;
+
+type ClashesProps = { readonly clash: Clash; readonly onSettle: (clash: Clash) => void };
+
+/** The passages that the reader and someone else both changed, one choice each. */
+function Clashes({ clash: { pieces, next }, onSettle }: ClashesProps) {
+	const { t, doc } = usePage();
+	const author = doc.versions.find(({ version }) => version === next.version)?.author;
+	const name = author === undefined || author.kind === "agent" ? t("agent") : author.name;
+	const choose = (chosen: number, text: string) =>
+		onSettle({ pieces: pieces.map((piece, i) => (i === chosen ? { ...piece, text } : piece)), next });
+	return (
+		<section aria-label={t("bothChanged", name, next.version)} className={styles.settings}>
+			<div className={styles.bar}>
+				<strong>{t("bothChanged", name, next.version)}</strong>
+			</div>
+			{pieces.map(({ mine, theirs, text }, i) =>
+				text !== undefined ? null : (
+					// biome-ignore lint/suspicious/noArrayIndexKey: a piece is its place in the text
+					<div className={styles.clash} key={i}>
+						<small className={styles.hint}>{t("yours")}</small>
+						<code className={styles.call}>{mine || t("nothing")}</code>
+						<small className={styles.hint}>{t("theirs", name)}</small>
+						<code className={styles.call}>{theirs || t("nothing")}</code>
+						<div className={styles.acts}>
+							<Button hierarchy="secondary" onClick={() => choose(i, mine)}>
+								{t("keepYours")}
+							</Button>
+							<Button hierarchy="secondary" onClick={() => choose(i, theirs)}>
+								{t("takeTheirs")}
+							</Button>
+							<Button hierarchy="tertiary" onClick={() => choose(i, together(theirs, mine))}>
+								{t("keepBoth")}
+							</Button>
+						</div>
+					</div>
+				),
+			)}
+		</section>
 	);
 }

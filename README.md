@@ -11,7 +11,7 @@ Needs Pi Roam 1.12 or later.
 pi-roam plugin install git:github.com/gefersonhess/marginalia
 ```
 
-Then open a session, choose **+ New**, and pick **Discussion document**. Press **Edit text** to write it, or ask the
+Then open a session, choose **+ New**, and pick **Discussion document**. Press **Edit text** to write it and **Publish…** when it is ready, or ask the
 agent: "make a discussion document about …".
 
 To discuss with others, use Pi Roam's **Share** on the session and send an invite. They need to reach your Pi:
@@ -21,7 +21,7 @@ To discuss with others, use Pi Roam's **Share** on the session and send an invit
 | --- | --- |
 | Viewer | read |
 | Participant | also comment, resolve, ask the agent, draw on canvases |
-| Editor | also save new versions, add canvases, and press **Sync now** |
+| Editor | also write and publish new versions, fix words, remove threads, add canvases, and press **Sync now** |
 | Admin | also choose the repository a discussion is synced to |
 
 Share the session with people who may use its agent freely and draw on its canvases. Share only the document with everyone
@@ -50,7 +50,14 @@ The last two are close to a terminal on your machine. Admins have all three.
   conversation of their own beside it.
 - **Canvas.** Add a canvas to a comment, and everyone draws on it in the thread. The agent can make and draw on one too.
 - **Diagrams.** Mermaid works in the document and in comments.
-- **Versions.** Every save is a version. A thread stays with its words while most of them survive ("Text edited" shows
+- **Drafts.** **Edit text** opens a draft that only you see. It is saved as you type, and stays until you publish or discard
+  it. When someone else publishes first, their changes go into your draft; if you both changed the same sentence, you choose.
+- **Publishing.** A **revision** first lists every thread, and suggests removing the resolved ones whose words changed. A
+  **small fix** is for typos and wording, and leaves the threads alone. A removed thread moves to the end of the document,
+  where it can still be read and put back.
+- **Pending fixes.** An Editor selects words, presses **Fix** and writes better ones. The fixes wait on a list that all
+  Editors share, until one of them publishes them together or takes them along with a revision.
+- **Versions.** Everything published is a version. A thread stays with its words while most of them survive ("Text edited" shows
   the old ones). Once they are gone, a line at that place opens the thread with the old text, and the version menu opens
   every version with its threads. A comment made on another version than the one its thread started in names it, as in
   "Maya, on version 3".
@@ -79,10 +86,10 @@ You can also ask the session's agent:
 
 [`examples/job-queue`](examples/job-queue/README.md) is a synced discussion:
 
-- `README.md` has the decisions and the open questions. Agents and people start there. The
+- `README.md` has the decisions, the open questions and the removed threads. Agents and people start there. The
   [`README.md` above it](examples/README.md) lists every discussion in the folder.
 - `document.md` is the newest text, `versions/` holds the earlier ones, and `discussion.yaml` says who wrote them.
-- `threads/` holds a YAML file per thread: a log of its comments, and of who resolved and reopened what.
+- `threads/` holds a YAML file per thread: a log of its comments, and of who resolved, reopened or removed it.
 
 To have agents look there by themselves, add the line that the settings show to the repository's `AGENTS.md`.
 
@@ -92,7 +99,7 @@ Answers nobody posted stay out, and a canvas leaves only a note that it was ther
 
 ## Develop
 
-[`docs/design.md`](docs/design.md) says what is built, what is planned and why.
+[`docs/design.md`](docs/design.md) says how it is meant to work and why.
 
 Needs Node 26.15 or later.
 
