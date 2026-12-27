@@ -221,6 +221,11 @@ the agent asks for approval before it does more than read the document and answe
 
 If nobody can approve, the agent says so in the thread. It doesn't wait forever.
 
+A type of request in Pi Roam says only which role may answer, but a single request can name the people it goes to. Marginalia's
+server finds who has "Approves commands" on the document, through a group too, and names them. They also need to be
+Participants in the session. The list is fixed once a request is sent: someone given the permission later gets the next one.
+Someone who lost it can still answer, so Marginalia checks who answered before the command runs.
+
 The approval covers every tool, not only commands, since another tool could change a file too. It covers reading project files
 as well: someone could ask what is in `.env`, and the answer would be in the thread.
 
@@ -249,11 +254,12 @@ with that warning beside them.
 1. A plugin's server writes files on a machine without the agent (`reachMachine`).
 2. A gate pauses a tool call until a person answers in the Inbox. Pi Roam's `rc-approvals` recipe does this for bash.
 3. The gate covers every tool, also calls inside a script.
-4. A request goes only to the people with "Approves commands", through a group too.
+4. A request goes only to the people with "Approves commands", through a group too: the server finds them with `RolePersons`
+   and each one's ticks on the document, and the request names them in `to`.
 5. Each question runs in a conversation of its own, so that a waiting one doesn't hold up the session's chat, and one person's
    permissions never apply to another's question.
 
-If 3 or 5 doesn't work, asking stays limited to people who may send in the session, as today.
+If 2, 3, 4 or 5 doesn't work, asking stays limited to people who may send in the session, as today.
 
 ## Order of work
 
