@@ -1,0 +1,31 @@
+thread: a0424fe88e5e
+selected_text: How long should a lease last?
+position: 703-732
+started_in: 1
+status: open
+log:
+  - id: 72ccc3cef1be
+    type: comment
+    author: Ana
+    timestamp: 2026-12-14T13:47:00Z
+    version: 1
+    text: Exports can take nine minutes, most jobs take seconds.
+  - id: 22717ab7f42d
+    type: comment
+    author: Omar
+    timestamp: 2026-12-14T14:01:00Z
+    version: 1
+    text: One lease length for all, or one per queue?
+  - id: 12084bdd3dd2
+    type: comment
+    author: Ana
+    timestamp: 2026-12-14T14:15:00Z
+    question: What do other queues do?
+    version: 1
+    text: Two minutes, and the worker renews it while it runs.
+  - id: 853859bb631c
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T14:29:00Z
+    version: 1
+    text: I like renewing. What if the renewal fails?

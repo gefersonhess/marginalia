@@ -21,7 +21,8 @@ To discuss with others, use Pi Roam's **Share** on the session and send an invit
 | --- | --- |
 | Viewer | read |
 | Participant | also comment, resolve, ask the agent, draw on canvases |
-| Editor | also save new versions and add canvases |
+| Editor | also save new versions, add canvases, and press **Sync now** |
+| Admin | also choose the repository a discussion is synced to |
 
 Share the session, not only the document: canvases live in the session, and the agent answers only people who may send to
 it.
@@ -39,9 +40,47 @@ it.
 - **Diagrams.** Mermaid works in the document and in comments.
 - **Versions.** Every save is a version. A thread stays with its words while most of them survive ("Text edited" shows
   the old ones). Once they are gone, a line at that place opens the thread with the old text, and the version menu opens
-  every version with its threads.
+  every version with its threads. A comment made on another version than the one its thread started in names it, as in
+  "Maya, on version 3".
+
+## Keep a discussion in a repository
+
+An Admin opens the document's settings and chooses a repository, on any machine Pi Roam reaches, and a folder in it such as
+`docs/discussions/job-queue`. From then on Marginalia writes the discussion there after ten quiet minutes, and **Sync now**
+does it at once. The line under the text's bar says how the copy stands.
+
+| | Files in the working copy | Commits on a branch of its own |
+| --- | --- | --- |
+| Writes | beside the code; you commit and push | without touching your working copy |
+| Pushes | never | to `origin`, if an Admin turned it on |
+
+Anyone who can open the repository reads the whole discussion, whatever their role in Pi Roam.
+
+The copy goes one way. When someone edited one of its files by hand, Marginalia stops and says which, until an Editor chooses
+**Write over it**. It never writes into a folder that holds something else.
+
+You can also ask the session's agent:
+
+- "Export this discussion to the repo" writes the same files once.
+- "Import the discussion in docs/discussions/job-queue" makes a new document from them, to read, navigate and go on
+  discussing. It doesn't merge into one you already have.
+
+[`examples/job-queue`](examples/job-queue/README.md) is a synced discussion:
+
+- `README.md` has the decisions and the open questions. Agents and people start there. The
+  [`README.md` above it](examples/README.md) lists every discussion in the folder.
+- `document.md` is the newest text, `versions/` holds the earlier ones, and `discussion.yaml` says who wrote them.
+- `threads/` holds a YAML file per thread: a log of its comments, and of who resolved and reopened what.
+
+To have agents look there by themselves, add the line that the settings show to the repository's `AGENTS.md`.
+
+Every thread and comment has an id that never changes, in the files and in Marginalia (**Copy thread ID**), so a commit or
+a message to an agent can name it. Imported people show as "imported": their names come from the files, not from accounts.
+Answers nobody posted stay out, and a canvas leaves only a note that it was there.
 
 ## Develop
+
+[`docs/design.md`](docs/design.md) says what is built, what is planned and why.
 
 Needs Node 26.15 or later.
 

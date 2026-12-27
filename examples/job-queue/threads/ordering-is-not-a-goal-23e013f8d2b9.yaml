@@ -1,0 +1,29 @@
+thread: 23e013f8d2b9
+selected_text: Ordering is not a goal
+position: 310-332
+started_in: 1
+status: resolved
+log:
+  - id: 10eeeca6e539
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T10:48:00Z
+    version: 1
+    text: Emails should still go out in order.
+  - id: a52b53168576
+    type: comment
+    author: Ana
+    timestamp: 2026-12-14T11:03:00Z
+    version: 1
+    text: A follow-up email can be queued by the one before it.
+  - id: fdc7be5b45b5
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T11:14:00Z
+    version: 1
+    text: Works for me.
+  - id: 5da43dd35d4d
+    type: resolve
+    author: Maya
+    timestamp: 2026-12-14T11:17:00Z
+    summary: Agreed. Only email needs an order, and it can chain its own jobs.

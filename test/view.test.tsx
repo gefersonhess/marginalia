@@ -184,6 +184,34 @@ describe("a thread", () => {
 	});
 });
 
+describe("an imported discussion", () => {
+	it("shows its people as imported, and copies a thread's id as the files have it", async () => {
+		const files = [
+			{
+				path: "discussion.yaml",
+				content:
+					"document: ef56\ntitle: Queue\nversions:\n  - version: 1\n    author: Maya\n    timestamp: 2026-12-25T10:00:00Z\n",
+			},
+			{ path: "document.md", content: `${TEXT}\n` },
+			{
+				path: "threads/five-times-ab12.yaml",
+				content:
+					"thread: ab12\nselected_text: five times\nstarted_in: 1\nlog:\n  - id: cd34\n    type: comment\n" +
+					"    author: Maya\n    timestamp: 2026-12-25T10:02:00Z\n    text: Why five?\n",
+			},
+		];
+		const page = await componentPage({ viewport: { width: 1300, height: 900, phone: false } });
+		page.show(await page.make(DocumentKind, { name: "Queue", input: { files } }), DocumentView);
+		await press(page, /Maya Why five/);
+		await says("Why five?");
+		within(openThread()).getByText("imported");
+		const copied: string[] = [];
+		navigator.clipboard.writeText = async (text) => void copied.push(text);
+		await press(page, "Copy thread ID");
+		await waitFor(() => assert.deepEqual(copied, ["ab12"]));
+	});
+});
+
 describe("a canvas in a thread", () => {
 	it("is a live board of the same place, which takes the mouse only while in use", async () => {
 		const { page, document: id } = await opened();
@@ -237,6 +265,35 @@ describe("versions", () => {
 		await press(page, "Open version 1");
 		await page.screen.findByText(/You're reading version 1/);
 		assert.equal(document.querySelector("article [data-marks]")?.textContent, "five times");
+	});
+
+	it("stand beside a comment whose author read another one than the thread started in", async () => {
+		const { page, document: id } = await opened();
+		const said = (count: number) =>
+			waitFor(() => assert.equal(openThread().querySelectorAll("[data-comment]").length, count));
+		await started(page, id, "five times");
+		await press(page, /Reply/);
+		await press(page, "Reply to this thread");
+		await write(page, "Reply to this thread", "On the first text.");
+		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
+		await said(2);
+		await (await held(page, id)).write.save({ base: 1, markdown: `${TEXT}\n\nMore.` }, context);
+		await press(page, "Open version 2");
+		await press(page, "Reply to this thread");
+		await write(page, "Reply to this thread", "On the second text.");
+		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
+		await said(3);
+		assert.deepEqual(
+			(await rowsOf(page, id)).map(({ version }) => version),
+			[1, 1, 2],
+		);
+		const names = [...openThread().querySelectorAll("[data-comment]")].map(
+			(comment) => comment.closest("article")!.querySelector("strong")!.textContent,
+		);
+		assert.deepEqual(
+			names.map((name) => name.match(/, on version \d+$/)?.[0]),
+			[undefined, undefined, ", on version 2"],
+		);
 	});
 
 	it("tell a writer that someone saved meanwhile", async () => {

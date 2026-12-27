@@ -1,0 +1,39 @@
+thread: 60c768763252
+selected_text: at least once
+position: 208-221
+started_in: 1
+status: open
+log:
+  - id: e74723626a8c
+    type: comment
+    author: Omar
+    timestamp: 2026-12-14T09:50:00Z
+    version: 1
+    text: So a job can run twice. Do all handlers cope with that?
+  - id: dd9a65a334ed
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T10:04:00Z
+    version: 1
+    text: Email and exports do. Billing doesn't, it would charge twice.
+  - id: 18ed37fe620c
+    type: comment
+    in: dd9a65a334ed
+    author: Omar
+    timestamp: 2026-12-14T10:15:00Z
+    version: 1
+    text: It has an idempotency key since May, no?
+  - id: d1f4c18fad08
+    type: comment
+    in: dd9a65a334ed
+    author: Maya
+    timestamp: 2026-12-14T10:28:00Z
+    version: 1
+    text: Only for cards, not for invoices.
+  - id: 1a6edb96ca93
+    type: comment
+    reply_to: dd9a65a334ed
+    author: Ana
+    timestamp: 2026-12-14T10:41:00Z
+    version: 1
+    text: Then handlers must be safe to run twice, and we list the ones that aren't yet.

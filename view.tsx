@@ -36,11 +36,12 @@ import { type OnWords, type Page, PageContext, usePage, type View } from "./page
 import { type Mark, Prose } from "./prose.tsx";
 import { type Selected, selectedIn } from "./selection.ts";
 import { SummaryBox } from "./summary.tsx";
+import { SyncLine } from "./sync-line.tsx";
 import { type Block, type DocumentText, documentText } from "./text.ts";
 import { ClosedCard, changesOf, day, OpenCard } from "./thread.tsx";
 import { VersionMenu } from "./version-menu.tsx";
 
-export const DOCUMENT_READ = ["versions", "threads", "places", "comments"] as const;
+export const DOCUMENT_READ = ["versions", "threads", "places", "comments", "sync"] as const;
 
 const MAKES = ["makes"] as const;
 const NONE: ReadonlySet<string> = new Set();
@@ -181,6 +182,7 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 								<Problem onClose={() => setIsErrorRead(true)} text={action.error} />
 							)}
 						</Bar>
+						{held.data.sync !== null && <SyncLine sync={held.data.sync} write={write} />}
 						{version < doc.latest && <OldVersion />}
 						{text === undefined ? (
 							<p className={styles.hint}>{t("loading")}</p>

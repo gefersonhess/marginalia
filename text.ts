@@ -69,3 +69,19 @@ export function textOf(node: Nodes): string {
 	if (node.type === "text") return node.value;
 	return "children" in node ? node.children.map(textOf).join("") : "";
 }
+
+/** An id's part that differs between any two ids. An id that came from a file ends in it too. */
+export const shortId = (id: string): string => id.slice(id.lastIndexOf("-") + 1);
+
+const SLUG_MAX = 40;
+
+/** `text` as a part of a file's path. */
+export function slugOf(text: string, otherwise: string): string {
+	const words = text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [otherwise];
+	let slug = words[0]!.slice(0, SLUG_MAX);
+	for (const word of words.slice(1)) {
+		if (slug.length + word.length >= SLUG_MAX) break;
+		slug += `-${word}`;
+	}
+	return slug;
+}

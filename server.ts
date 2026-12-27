@@ -5,27 +5,38 @@ import {
 	contribute,
 	defineFacet,
 	forbidden,
+	invalid,
 	type PersonId,
 	type PiRoamPrincipal,
+	type Reference,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import {
+	callerOfPrincipal,
 	Gives,
 	People,
 	PersonsRemoved,
 	ServerRuntime,
+	Things,
 	thingServer,
 	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
-import { type Author, DocumentKind } from "./contract.ts";
+import { placeReachNow } from "@earendil-works/pi-roam/v1/server/files";
+import { type Author, DocumentKind, type SyncTarget } from "./contract.ts";
+import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
 import { request } from "./sends.ts";
 import { DiscussionStore, serveStore } from "./store.ts";
+import { Syncer, serveSyncer } from "./sync.ts";
 
 export default defineFacet((host) => {
 	serveStore(host);
+	serveSyncer(host);
 	thingServer(host, DocumentKind, {
 		implement: ({ thing: document, workspace, caller, self }) => {
 			const store = self.get(DiscussionStore, {});
+			const syncer = self.get(Syncer, {});
+			const things = self.get(Things, {});
 			const given = self.get(Gives, { workspace, callerKey: callerKeyOf(caller) }).answers;
 			const place = self.get(WorkspaceKindOf, { workspace }).kind;
 			const runtime = self.registry(ServerRuntime);
@@ -41,17 +52,33 @@ export default defineFacet((host) => {
 				return null;
 			};
 			return {
+				sync: () =>
+					self.derive(
+						[self.liveQuery(store.syncs.ofDocument, { document }, { first: 1 })],
+						([{ rows }]) => rows[0] ?? null,
+					),
 				versions: () => self.list("versions", [[store.versions.ofDocument, { document }]]).value,
 				threads: () => self.list("threads", [[store.threads.ofDocument, { document }]]).value,
 				places: () => self.list("places", [[store.places.ofDocument, { document }]]).value,
 				comments: () => self.list("comments", [[store.comments.ofDocument, { document }]]).value,
+				log: () => self.list("log", [[store.log.ofDocument, { document }]]).value,
 				answers: () =>
 					self.list("answers", [[store.answers.ofPerson, { document, person: ownerOf(caller) }]]).value,
+				files: async (_args, ctx) => {
+					const name = (await things.nameOf({ thing: document }, ctx)) ?? "";
+					return (await store.files({ document, name }, ctx)).files;
+				},
+				syncTo: async ({ target }, ctx) => {
+					if (target !== null) await checkTarget(target, workspace, things, ctx);
+					return store.syncTo({ document, workspace, target }, ctx);
+				},
+				syncNow: ({ overwrite = false }, ctx) => syncer.sync({ document, overwrite }, ctx),
 				source: (args, ctx) => store.source({ document, ...args }, ctx),
 				startThread: (thread, ctx) => store.startThread({ document, ...by(ctx), thread }, ctx),
 				reply: (comment, ctx) => store.reply({ document, ...by(ctx), comment }, ctx),
-				resolve: ({ level, summary }, ctx) => store.resolve({ document, level, text: summary ?? "" }, ctx),
-				reopen: ({ level }, ctx) => store.reopen({ document, level }, ctx),
+				resolve: ({ level, summary }, ctx) =>
+					store.resolve({ document, author: by(ctx).author, level, text: summary ?? "" }, ctx),
+				reopen: ({ level }, ctx) => store.reopen({ document, author: by(ctx).author, level }, ctx),
 				requestSummary: ({ level }, ctx) => askSummary(level, ctx),
 				callAgent: async ({ comment }, ctx) => {
 					const { level, body } = await store.setAsked({ document, comment, asked: true }, ctx);
@@ -83,7 +110,8 @@ export default defineFacet((host) => {
 				discard: ({ answer }, ctx) => store.discard({ document, person: asking(ctx), answer }, ctx),
 				save: (draft, ctx) => store.save({ document, author: by(ctx).author, draft }, ctx),
 				fillAnswer: (args, ctx) => store.fillAnswer({ document, ...args }, ctx),
-				fillSummary: ({ level, summary }, ctx) => store.fillSummary({ document, level, text: summary }, ctx),
+				fillSummary: ({ level, summary }, ctx) =>
+					store.fillSummary({ document, author: by(ctx).author, level, text: summary }, ctx),
 			};
 		},
 		making: async ({ thing: document, input, by: maker }, ctx) => {
@@ -91,19 +119,45 @@ export default defineFacet((host) => {
 			const people = await ctx.get(People, {});
 			const person = maker.kind === "person" ? await people.named({ person: maker.person }, ctx) : null;
 			const author: Author = person === null ? AGENT : { kind: "person", name: person.name };
+			if (input.files !== undefined) {
+				await store.restore({ document, files: input.files }, ctx);
+				return;
+			}
 			await store.create({ document, markdown: input.markdown ?? "", author }, ctx);
 		},
 		deleted: async (document, ctx) => {
 			await (await ctx.get(DiscussionStore, {})).clear({ document }, ctx);
 		},
 	});
-	contribute(host, marginaliaPlugin.id("answers"), (self) => {
+	contribute(host, marginaliaPlugin.id("upkeep"), (self) => {
 		const store = self.get(DiscussionStore, {});
+		self.get(Syncer, {});
 		self.contribute(PersonsRemoved, async (persons, ctx) => {
 			await store.forget({ persons: [...persons] }, ctx);
 		});
 	});
 });
+
+async function checkTarget(
+	{ machine, folder, branch }: SyncTarget,
+	workspace: WorkspaceId,
+	things: Reference<typeof Things>,
+	ctx: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const parts = folder.split("/");
+	if (parts.length < 2 || parts.some((part) => /^(\.*|\.git)$|\\/i.test(part)))
+		throw invalid("args", "marginalia: the folder is not one in the repository, two levels deep", {
+			message: messages.message("badFolder"),
+		});
+	if (branch !== null && !/^[\w][\w./-]*$/.test(branch))
+		throw invalid("args", "marginalia: not a branch's name", { message: messages.message("badBranch") });
+	const { principal } = ctx;
+	const reach =
+		principal?.kind === "person" &&
+		(await placeReachNow(things, { workspace, machine }, callerOfPrincipal(principal), ctx));
+	if (!reach || reach.kind !== "use")
+		throw forbidden("marginalia: you may not use this machine", { message: messages.message("noMachine") });
+}
 
 function by({ principal }: Ctx<PiRoamPrincipal>): { readonly author: Author; readonly person?: PersonId } {
 	return { author: authorOf(principal), ...(principal?.kind === "person" ? { person: principal.person } : {}) };

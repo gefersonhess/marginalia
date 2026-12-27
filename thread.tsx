@@ -1,5 +1,5 @@
 import { Diagram, Markdown } from "@earendil-works/elanor-markdown/react";
-import { Button, IconButton } from "@earendil-works/elanor-react";
+import { Button, CopyButton, IconButton } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { AddIcon, CloseIcon, ExpandMoreIcon, HostedView, useLinks } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useMemo, useState } from "react";
@@ -10,7 +10,7 @@ import type { Note } from "./layout.ts";
 import styles from "./marginalia.module.css";
 import { type Page, usePage } from "./page.ts";
 import { SummaryBox } from "./summary.tsx";
-import { blockAt, oneLine } from "./text.ts";
+import { blockAt, oneLine, shortId } from "./text.ts";
 
 const LONG = 10;
 const FENCE = /```mermaid\s*\n[\s\S]*?(?:```|$)/g;
@@ -36,6 +36,12 @@ function Fold({ isOpen, onClick, children }: { isOpen: boolean; onClick: () => v
 			{children}
 		</button>
 	);
+}
+
+/** Copies the id a level has in exported files, for pointing an agent or a commit at it. */
+function CopyId({ level }: { readonly level: string }) {
+	const { t } = usePage();
+	return <CopyButton aria-label={t("copyId")} copiedLabel={t("copied")} density="compact" value={shortId(level)} />;
 }
 
 /** A closed thread: its first comment and how much is in it, or a small tag at its words when there is no room. */
@@ -106,6 +112,7 @@ export function OpenCard({ thread, note }: { readonly thread: string; readonly n
 						{isResolved ? t("reopenThread") : t("resolveThread")}
 					</button>
 				)}
+				<CopyId level={thread} />
 				<IconButton aria-label={t("close")} onClick={() => openThread(null)}>
 					<CloseIcon />
 				</IconButton>
@@ -298,9 +305,11 @@ function LevelEnd({ level, label }: { readonly level: string; readonly label: st
 
 function CommentRow({ comment: row, isTop = false }: { readonly comment: Comment; readonly isTop?: boolean }) {
 	const { t, doc, set, comment, nameOf, isTooDeep, openSide } = usePage();
-	const { comment: id, level, replyTo, author, question, quote, body, attached, at } = row;
+	const { comment: id, level, replyTo, author, question, quote, body, attached, version, at } = row;
 	const target = replyTo === null ? undefined : doc.comment(replyTo);
 	const isNext = target !== undefined && doc.inside(level).at(doc.inside(level).indexOf(row) - 1) === target;
+	const name = question ? t("agentFor", author.name) : nameOf(id);
+	const isOnOther = version !== undefined && version !== doc.startedIn(row.thread);
 	const startSide = () => {
 		set({ writing: { level: id }, asking: null, starting: null });
 		if (isTooDeep(id)) openSide(id);
@@ -309,7 +318,8 @@ function CommentRow({ comment: row, isTop = false }: { readonly comment: Comment
 		<>
 			<article className={styles.comment}>
 				<div className={styles.by}>
-					<strong>{question ? t("agentFor", author.name) : nameOf(id)}</strong>
+					<strong>{isOnOther ? t("onVersion", name, version) : name}</strong>
+					{author.imported && <small className={styles.hint}>{t("imported")}</small>}
 					<time dateTime={new Date(at).toISOString()}>{day(at)}</time>
 					{comment !== undefined && !isTop && (
 						<>
@@ -418,6 +428,7 @@ function SideThread({ comment: id }: { readonly comment: string }) {
 							{t("resolve")}
 						</button>
 					)}
+					{isOpen && <CopyId level={id} />}
 				</div>
 			)}
 			{isOpen && <Level label={t("replyInSide")} level={id} />}

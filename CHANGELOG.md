@@ -1,3 +1,19 @@
+## [0.3.0]
+
+### Added
+
+- A discussion syncs to a repository, as YAML and Markdown files that agents read: into a folder of the working copy, or as
+  commits on a branch of its own, pushed if you want. An Admin chooses where, in the document's settings. It goes by itself
+  after ten quiet minutes, or at once with **Sync now**.
+- The agent exports a discussion to a folder in the same files, and imports it back as a new document.
+- Copy thread ID, on an open thread and an open side thread.
+- Marginalia records who resolved or reopened a thread and when, and which version a comment's author was reading. A
+  comment made on another version than its thread's says so. The agent's reply tool needs that `version`.
+
+### Fixed
+
+- Resolving a thread that someone just resolved no longer clears its summary.
+
 ## [0.2.0]
 
 ### Changed
