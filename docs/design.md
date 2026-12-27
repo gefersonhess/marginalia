@@ -86,7 +86,8 @@ The line near changed words then remains only for a thread that was kept althoug
 The copy goes one way, from Pi Roam to the repository. Nothing is merged back, so there are no conflicts to solve. An import
 makes a new document from a copy, to restore or to look at a discussion.
 
-Today the agent can export and import a folder of Markdown files (Built). The format below replaces the Markdown thread files.
+Today the agent can export and import a folder of Markdown files (Built, not released). The format below replaces the Markdown
+thread files before 0.3.0 is released. An import then reads only the new format, not folders exported in the old one.
 
 ### Files
 
@@ -257,7 +258,8 @@ If 3 or 5 doesn't work, asking stays limited to people who may send in the sessi
 ## Order of work
 
 1. Record who resolved or reopened a thread, and when.
-2. The YAML files and both `README.md` files, with **Sync now** to a folder.
+2. The YAML files and both `README.md` files, with **Sync now** to a folder. They replace the Markdown export and its example,
+   and 0.3.0 can be released after this.
 3. Syncing by itself.
 4. Syncing to a branch, with pushing.
 5. Asking the agent with approval, and the three permissions.
