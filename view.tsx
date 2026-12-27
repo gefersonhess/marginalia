@@ -26,14 +26,16 @@ import {
 } from "react";
 import { AskBox } from "./ask.tsx";
 import { Composer } from "./composer.tsx";
-import type { DocumentKind } from "./contract.ts";
+import type { DocumentKind, Drafter } from "./contract.ts";
 import { Discussion } from "./discussion.ts";
 import { Editor } from "./editor.tsx";
 import { arrange, NO_LAYOUT } from "./layout.ts";
 import styles from "./marginalia.module.css";
 import { messages } from "./messages.ts";
 import { type OnWords, type Page, PageContext, usePage, type View } from "./page.ts";
+import { FixBox, PendingFixes } from "./pending.tsx";
 import { type Mark, Prose } from "./prose.tsx";
+import { AsItWas, RemovedThreads } from "./removed.tsx";
 import { type Selected, selectedIn } from "./selection.ts";
 import { SummaryBox } from "./summary.tsx";
 import { SyncLine } from "./sync-line.tsx";
@@ -41,14 +43,14 @@ import { type Block, type DocumentText, documentText } from "./text.ts";
 import { ClosedCard, changesOf, day, OpenCard } from "./thread.tsx";
 import { VersionMenu } from "./version-menu.tsx";
 
-export const DOCUMENT_READ = ["versions", "threads", "places", "comments", "sync", "waits"] as const;
+export const DOCUMENT_READ = ["versions", "threads", "places", "comments", "sync", "waits", "drafters"] as const;
 
 const MAKES = ["makes"] as const;
 const NONE: ReadonlySet<string> = new Set();
 const MARGIN_WIDTH = 860;
 const DEEPEST = 3;
 
-const CLOSED = { starting: null, writing: null, asking: null, summarizing: null } as const;
+const CLOSED = { starting: null, fixing: null, writing: null, asking: null, summarizing: null } as const;
 
 export function DocumentScreen({ workspace, held }: ThingViewProps<typeof DocumentKind, typeof DOCUMENT_READ>) {
 	const { t } = useMessages(messages);
@@ -85,7 +87,7 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 	const [isErrorRead, setIsErrorRead] = useState(false);
 	const { version, open } = view;
 	const lastSeen = open !== null && doc.place(open, version) ? doc.lastSeen(open, version).version : version;
-	const texts = useTexts(read, [version, lastSeen, ...(view.isEditing ? [doc.latest] : [])]);
+	const texts = useTexts(read, [version, lastSeen]);
 	const keepPlace = useKeptPlace(root);
 	useEffect(() => {
 		if (version === 0 && doc.latest > 0) set({ version: doc.latest });
@@ -115,6 +117,7 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 		view,
 		comment,
 		consult,
+		write,
 		mayDraw: place.kind === "ready" && mayMake(place.held.data.makes, BoardKind),
 		waits,
 		isPending: action.pending,
@@ -179,12 +182,13 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 					<Editor write={write} />
 				) : (
 					<>
-						<Bar bring={bring} mayEdit={write !== undefined}>
+						<Bar bring={bring} drafters={held.data.drafters}>
 							{action.error !== undefined && !isErrorRead && (
 								<Problem onClose={() => setIsErrorRead(true)} text={action.error} />
 							)}
 						</Bar>
 						{held.data.sync !== null && <SyncLine sync={held.data.sync} write={write} />}
+						{write !== undefined && <PendingFixes write={write} />}
 						{version < doc.latest && <OldVersion />}
 						{text === undefined ? (
 							<p className={styles.hint}>{t("loading")}</p>
@@ -194,6 +198,11 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 						{view.asking?.about === "document" && (
 							<div className={styles.dock}>
 								<AskBox asking={view.asking} />
+							</div>
+						)}
+						{view.fixing !== null && write !== undefined && (
+							<div className={styles.dock}>
+								<FixBox key={`${view.fixing.start}:${view.fixing.end}`} on={view.fixing} write={write} />
 							</div>
 						)}
 						<Picker root={root} />
@@ -231,12 +240,13 @@ function Problem({ text, onClose }: { readonly text: string; readonly onClose: (
 
 type BarProps = {
 	readonly bring: (thread: string) => void;
-	readonly mayEdit: boolean;
+	readonly drafters: readonly Drafter[];
 	readonly children: ReactNode;
 };
 
-function Bar({ bring, mayEdit, children }: BarProps) {
-	const { t, doc, view, set, consult, openThread } = usePage();
+function Bar({ bring, drafters, children }: BarProps) {
+	const { t, doc, view, set, consult, write, openThread } = usePage();
+	const others = drafters.filter(({ isYou }) => !isYou).map(({ name }) => name);
 	const { version, open, hasSummaries, hasComments } = view;
 	const stops = doc.threadsIn(version).filter(({ place }) => place.quote !== null);
 	const here = stops.findIndex(({ id }) => id === open);
@@ -268,9 +278,10 @@ function Bar({ bring, mayEdit, children }: BarProps) {
 			<button className={styles.quiet} onClick={() => set({ hasComments: !hasComments })} type="button">
 				{t(hasComments ? "hideComments" : "showComments")}
 			</button>
-			{mayEdit && version === doc.latest && (
+			{others.length > 0 && <span className={styles.hint}>{t("areEditing", others)}</span>}
+			{write !== undefined && version === doc.latest && (
 				<Button hierarchy="tertiary" onClick={() => set({ ...CLOSED, open: null, base: null, isEditing: true })}>
-					{t("editText")}
+					{t(drafters.some(({ isYou }) => isYou) ? "continueDraft" : "editText")}
 				</Button>
 			)}
 			{consult !== undefined && (
@@ -341,7 +352,11 @@ function Reading({ text, root }: { readonly text: DocumentText; readonly root: R
 			);
 		}
 		const Card = id === open ? OpenCard : ClosedCard;
-		return <Card key={id} thread={id} {...(note && { note })} />;
+		return (
+			<AsItWas key={id} thread={id}>
+				<Card thread={id} {...(note && { note })} />
+			</AsItWas>
+		);
 	};
 	const startOn = (block: Block) => {
 		const on: OnWords = {
@@ -385,7 +400,11 @@ function Reading({ text, root }: { readonly text: DocumentText; readonly root: R
 									{hasSummaries &&
 										here
 											.filter((thread) => doc.isResolved(thread.id) && isIn(thread))
-											.map(({ id }) => <Settled key={id} thread={id} />)}
+											.map(({ id }) => (
+												<AsItWas key={id} thread={id}>
+													<Settled thread={id} />
+												</AsItWas>
+											))}
 									<Older threads={older.filter(isIn).map(({ id }) => id)} />
 									{!isWide && cards.filter(isIn).map(({ id }) => cardOf(id, false))}
 								</div>
@@ -393,6 +412,7 @@ function Reading({ text, root }: { readonly text: DocumentText; readonly root: R
 						</div>
 					);
 				})}
+				{hasComments && <RemovedThreads />}
 			</article>
 			{isWide && hasComments && (
 				<aside aria-label={t("notesLabel")} className={styles.margin} data-margin>
@@ -461,7 +481,7 @@ function Older({ threads }: { readonly threads: readonly string[] }) {
 
 /** What the reader can do with the words they selected. */
 function Picker({ root }: { readonly root: RefObject<HTMLDivElement | null> }) {
-	const { t, doc, view, set, comment, consult, openSide, isTooDeep } = usePage();
+	const { t, doc, view, set, comment, consult, write, openSide, isTooDeep } = usePage();
 	const [selected, setSelected] = useState<Selected | undefined>(undefined);
 	useEffect(() => {
 		const look = () => setSelected(root.current === null ? undefined : selectedIn(root.current));
@@ -481,9 +501,12 @@ function Picker({ root }: { readonly root: RefObject<HTMLDivElement | null> }) {
 		const start = { starting: on, open: null, base: null, hasComments: true };
 		choices.push({ label: t("comment"), onClick: act(start) });
 		if (consult) choices.push({ label: t("askAgent"), onClick: act({ ...start, asking: { about: "words", on } }) });
+		if (write && view.version === doc.latest)
+			choices.push({ label: t("fix"), onClick: act({ fixing: selected.range, open: null, base: null }) });
 	} else {
 		const { comment: id } = selected;
-		const { level } = doc.comment(id)!;
+		const { level, thread } = doc.comment(id)!;
+		if (doc.removedIn(thread) !== undefined) return null;
 		const side = act({ writing: { level: id, quote: text }, sides: new Set(view.sides).add(id) });
 		const startSide = () => {
 			side();

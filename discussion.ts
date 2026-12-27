@@ -67,9 +67,20 @@ export class Discussion {
 		return [...this.#threads.keys()]
 			.flatMap((id) => {
 				const place = this.place(id, version);
-				return place === undefined ? [] : [{ id, place }];
+				return place === undefined || (this.removedIn(id) ?? version + 1) <= version ? [] : [{ id, place }];
 			})
 			.sort((a, b) => a.place.start - b.place.start);
+	}
+
+	removedIn(thread: string): number | undefined {
+		return this.#threads.get(thread)?.removedIn;
+	}
+
+	/** The threads that `version` or one before it took out of the text. */
+	removed(version: number): readonly { readonly id: string; readonly removedIn: number }[] {
+		return [...this.#threads.values()].flatMap(({ thread: id, removedIn }) =>
+			removedIn !== undefined && removedIn <= version ? [{ id, removedIn }] : [],
+		);
 	}
 
 	place(thread: string, version: number): Place | undefined {

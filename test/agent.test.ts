@@ -70,13 +70,13 @@ const made = async () =>
 		.document as DocumentId;
 
 describe("the session's agent", () => {
-	it("makes a document, comments on words, reads the threads and saves a version", async () => {
+	it("makes a document, comments on words, reads the threads and publishes a version", async () => {
 		const document = await made();
 		const { threads, version } = await script(`
 			const document = "${document}";
 			const { thread } = await ${TOOL}comment({ document, quote: "five times", body: "Why five?" });
 			await ${TOOL}reply({ document, level: thread, version: 1, body: "Because." });
-			const { version } = await ${TOOL}save({ document, base: 1, markdown: "Now: ${TEXT}", note: "Now" });
+			const { version } = await ${TOOL}publish({ document, base: 1, markdown: "Now: ${TEXT}", note: "Now" });
 			return { ...(await ${TOOL}threads({ document })), version };`);
 		assert.equal(version, 2);
 		assert.deepEqual(
@@ -108,6 +108,18 @@ describe("the session's agent", () => {
 				["Why five?", "To give up in time.", "person"],
 			);
 			await until(ref.answers!, ({ rows }) => rows.length === 0, within("no answer left", ctx));
+		});
+	});
+
+	it("reads a person's draft only while their question about it waits", async () => {
+		const document = await made();
+		await asOwner(document, async (ref, ctx) => {
+			await ref.saveDraft!({ base: 1, markdown: "Mine." }, ctx);
+			const { answer } = await ref.ask!({ question: "Does it hold?", version: 1, isOnDraft: true }, ctx);
+			const read = () => script(`return await ${TOOL}draft({ document: "${document}", answer: "${answer}" });`);
+			assert.deepEqual(await read(), { draft: { base: 1, markdown: "Mine." } });
+			await script(`return await ${TOOL}answer({ document: "${document}", answer: "${answer}", body: "Yes." });`);
+			assert.deepEqual(await read(), { draft: null });
 		});
 	});
 

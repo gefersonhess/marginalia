@@ -9,9 +9,18 @@
 - Every Participant of a document can ask the agent, also without a place in its session. The agent then gets approval
   before it does more than read the document and answer. Three permissions in **Share** say whose questions may read the
   project or run commands without that, and who approves.
+- Drafts. **Edit text** opens a draft only its Editor sees, and publishing makes it the next version. What others publish
+  meanwhile goes into the draft, and a sentence both changed is the Editor's choice.
+- Two ways to publish: a small fix, and a revision with a decision for every thread. Threads a revision removes move to the
+  end of the document, where an Editor can put them back.
+- Pending fixes: Editors fix words on a list they share, and publish them together.
 - Copy thread ID, on an open thread and an open side thread.
 - Marginalia records who resolved or reopened a thread and when, and which version a comment's author was reading. A
   comment made on another version than its thread's says so. The agent's reply tool needs that `version`.
+
+### Changed
+
+- The agent's `save` tool is now `publish`, and can mark a small fix and remove threads.
 
 ### Fixed
 

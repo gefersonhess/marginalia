@@ -16,6 +16,7 @@ export type Writing = { readonly level: string; readonly replyTo?: string; reado
 /** A private question: about the document, words of it, or a level (`side`: the comment it may start a side thread under). */
 export type Asking = { readonly answer?: string } & (
 	| { readonly about: "document" }
+	| { readonly about: "draft" }
 	| { readonly about: "words"; readonly on: OnWords }
 	| { readonly about: "level"; readonly level: string; readonly side?: string; readonly quote?: string }
 );
@@ -30,6 +31,8 @@ export type View = {
 	readonly wide: ReadonlySet<string>;
 	readonly isAllOpen: boolean;
 	readonly starting: OnWords | null;
+	/** Words of the newest version that an Editor writes a pending fix for. */
+	readonly fixing: Range | null;
 	readonly writing: Writing | null;
 	readonly asking: Asking | null;
 	readonly summarizing: string | null;
@@ -37,6 +40,8 @@ export type View = {
 	readonly hasComments: boolean;
 	readonly isEditing: boolean;
 };
+
+export type Write = Access<typeof DocumentKind.contract, "write">;
 
 type TextOf<T> = T extends Messages<infer N, infer M> ? Translator<N, M> : never;
 
@@ -48,6 +53,7 @@ export type Page = {
 	readonly view: View;
 	readonly comment: Access<typeof DocumentKind.contract, "comment"> | undefined;
 	readonly consult: Access<typeof DocumentKind.contract, "consult"> | undefined;
+	readonly write: Write | undefined;
 	readonly mayDraw: boolean;
 	/** The comments, answers and levels whose agent waits for an approval. */
 	readonly waits: ReadonlySet<string>;

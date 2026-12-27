@@ -31,6 +31,8 @@ import { request } from "./sends.ts";
 import { DiscussionStore, serveStore } from "./store.ts";
 import { Syncer, serveSyncer } from "./sync.ts";
 
+const DRAFTERS = 50;
+
 export default defineFacet((host, self) => {
 	serveRequestTypes(self, [ToolApproval]);
 	serveStore(host);
@@ -65,6 +67,14 @@ export default defineFacet((host, self) => {
 				places: () => self.list("places", [[store.places.ofDocument, { document }]]).value,
 				comments: () => self.list("comments", [[store.comments.ofDocument, { document }]]).value,
 				log: () => self.list("log", [[store.log.ofDocument, { document }]]).value,
+				drafters: () =>
+					self.derive([self.liveQuery(store.drafts.ofDocument, { document }, { first: DRAFTERS })], ([{ rows }]) =>
+						rows.map(({ person, name }) => ({
+							name,
+							isYou: caller.kind === "person" && caller.person === person,
+						})),
+					),
+				fixes: () => self.list("fixes", [[store.fixes.ofDocument, { document }]]).value,
 				waits: () => self.list("waits", [[store.waits.ofDocument, { document }]]).value,
 				answers: () =>
 					self.list("answers", [[store.answers.ofPerson, { document, person: ownerOf(caller) }]]).value,
@@ -94,14 +104,15 @@ export default defineFacet((host, self) => {
 					}
 					return null;
 				},
-				ask: async ({ question, version, level, quote }, ctx) => {
-					const person = asking(ctx);
+				ask: async ({ question, version, level, quote, isOnDraft }, ctx) => {
+					const { person } = personOf(ctx);
 					const { answer } = await store.addQuestion({ document, person, question }, ctx);
 					const about = {
 						answer,
 						version: String(version),
 						...(level === undefined ? {} : { level }),
 						...(quote === undefined ? {} : { quote }),
+						...(isOnDraft ? { draft: "yes" } : {}),
 					};
 					try {
 						await request(desk(), { kind: "question", words: question, about }, ctx);
@@ -111,8 +122,18 @@ export default defineFacet((host, self) => {
 					}
 					return { answer };
 				},
-				discard: ({ answer }, ctx) => store.discard({ document, person: asking(ctx), answer }, ctx),
-				save: (draft, ctx) => store.save({ document, author: by(ctx).author, draft }, ctx),
+				discard: ({ answer }, ctx) => store.discard({ document, person: personOf(ctx).person, answer }, ctx),
+				draft: (_args, ctx) => store.draft({ document, person: personOf(ctx).person }, ctx),
+				saveDraft: (draft, ctx) => {
+					const { person, name } = personOf(ctx);
+					return store.saveDraft({ document, person, name, draft }, ctx);
+				},
+				dropDraft: (_args, ctx) => store.dropDraft({ document, person: personOf(ctx).person }, ctx),
+				draftFor: ({ answer }, ctx) => store.draftFor({ document, answer }, ctx),
+				addFix: (fix, ctx) => store.addFix({ document, author: by(ctx).author, fix }, ctx),
+				dropFix: ({ fix }, ctx) => store.dropFix({ document, fix }, ctx),
+				publish: (next, ctx) => store.publish({ document, ...by(ctx), next }, ctx),
+				putBack: ({ thread }, ctx) => store.putBack({ document, author: by(ctx).author, thread }, ctx),
 				fillAnswer: (args, ctx) => store.fillAnswer({ document, ...args }, ctx),
 				fillSummary: ({ level, summary }, ctx) =>
 					store.fillSummary({ document, author: by(ctx).author, level, text: summary }, ctx),
@@ -185,7 +206,7 @@ function ownerOf(caller: Caller): PersonId {
 	return caller.person;
 }
 
-function asking({ principal }: Ctx<PiRoamPrincipal>): PersonId {
-	if (principal?.kind !== "person") throw forbidden("marginalia: only a person asks the agent");
-	return principal.person;
+function personOf({ principal }: Ctx<PiRoamPrincipal>) {
+	if (principal?.kind !== "person") throw forbidden("marginalia: only a person does this");
+	return principal;
 }

@@ -105,7 +105,7 @@ it("saves a discussion in a folder and brings it back whole, to go on from there
 			ctx,
 		);
 		await ref.resolve!({ level: made.comment, summary: "Billing stays at two." }, ctx);
-		await ref.save!({ base: 1, markdown: text.replace("three times", "with a delay"), note: "Delay" }, ctx);
+		await ref.publish!({ base: 1, markdown: text.replace("three times", "with a delay"), note: "Delay" }, ctx);
 		await ref.resolve!({ level: made.thread, summary: "A growing delay." }, ctx);
 		return made.thread;
 	});

@@ -10,7 +10,8 @@ import { type Asking, type Page, usePage } from "./page.ts";
 /** Asks the session's agent; only the person who asks reads the answer, until they post it. */
 export function AskBox({ asking }: { readonly asking: Asking }) {
 	const page = usePage();
-	const { t, view, set, answers, consult, waits, run } = page;
+	const { t, doc, view, set, answers, consult, waits, run } = page;
+	const version = asking.about === "draft" ? doc.latest : view.version;
 	const answer = answers.find((row) => row.answer === asking.answer);
 	const drop = () => {
 		const { answer: id } = asking;
@@ -28,7 +29,7 @@ export function AskBox({ asking }: { readonly asking: Asking }) {
 	const ask = (question: string) => {
 		if (question.trim() === "") return;
 		void run(
-			async (ctx) => consult?.ask({ question: question.trim(), version: view.version, ...subjectOf(asking) }, ctx),
+			async (ctx) => consult?.ask({ question: question.trim(), version, ...subjectOf(asking) }, ctx),
 			(made) => made && set({ asking: { ...asking, answer: made.answer } }),
 		);
 	};
@@ -110,7 +111,7 @@ function QuestionField({ asking, ask }: { readonly asking: Asking; readonly ask:
 /** Where an answer about words or a level can be posted. */
 function Posts({ asking, answer }: { readonly asking: Asking; readonly answer: string }) {
 	const { t, view, set, comment, run, isPending } = usePage();
-	if (comment === undefined || asking.about === "document") return null;
+	if (comment === undefined || asking.about === "document" || asking.about === "draft") return null;
 	if (asking.about === "words") {
 		const { start, end } = asking.on;
 		const { version } = view;
@@ -145,20 +146,23 @@ function Posts({ asking, answer }: { readonly asking: Asking; readonly answer: s
 	);
 }
 
-function subjectOf(asking: Asking): Pick<Question, "level" | "quote"> {
+function subjectOf(asking: Asking): Pick<Question, "level" | "quote" | "isOnDraft"> {
 	if (asking.about === "document") return {};
+	if (asking.about === "draft") return { isOnDraft: true };
 	if (asking.about === "words") return { quote: asking.on.words.slice(0, 2_000) };
 	return { level: asking.level, ...(asking.quote && { quote: asking.quote.slice(0, 2_000) }) };
 }
 
 function aboutOf(asking: Asking, { t, view }: Page): string {
 	if (asking.about === "document") return t("version", view.version);
+	if (asking.about === "draft") return t("yourDraft");
 	const words = asking.about === "words" ? asking.on.words : asking.quote;
 	return words ? t("quoted", words) : t("thisThread");
 }
 
 function suggestionsFor(asking: Asking, { t, doc, view }: Page): readonly string[] {
 	if (asking.about === "document") return [t("undecided"), t("answerFirst"), t("drawWhole")];
+	if (asking.about === "draft") return [t("settlesThreads"), t("contradicts")];
 	if (asking.about === "words") return [t("explain"), t("wrong"), t("discussed")];
 	const isOnOldText = doc.place(doc.levels(asking.level).at(-1)!, view.version)?.quote === null;
 	return [...(isOnOldText ? [t("settles")] : []), t("landed"), t("draw"), t("missing")];

@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
-import { DocumentKind } from "../contract.ts";
+import { DocumentKind, type Fix } from "../contract.ts";
 import { marginaliaPlugin } from "../plugin.ts";
 import marginaliaServer from "../server.ts";
 
@@ -75,7 +75,7 @@ describe("who may do what", () => {
 	it("lets a Participant discuss but not change the text", async () => {
 		await as(ben, async (ref) => {
 			assert.notEqual(ref.reply, undefined);
-			assert.equal(ref.save, undefined);
+			assert.equal(ref.publish, undefined);
 			assert.equal(ref.fillAnswer, undefined);
 			assert.equal(ref.syncNow, undefined);
 		});
@@ -227,7 +227,7 @@ describe("versions", () => {
 		await as(ann, async (ref, ctx) => {
 			const { thread: kept } = await threadOn(ref, "a person looks", "Who?", ctx);
 			const { thread: changed } = await threadOn(ref, "five times", "Why five?", ctx);
-			assert.deepEqual(await ref.save!({ base: 1, markdown: LATER, note: "No limit" }, ctx), { version: 2 });
+			assert.deepEqual(await ref.publish!({ base: 1, markdown: LATER, note: "No limit" }, ctx), { version: 2 });
 			const now = (await placesOf(ref, 4, ctx)).filter(({ version }) => version === 2);
 			assert.equal(now.find(({ thread }) => thread === kept)!.quote, "a person looks");
 			assert.equal(now.find(({ thread }) => thread === changed)!.quote, null);
@@ -239,8 +239,8 @@ describe("versions", () => {
 	it("brings a thread back when its words come back", async () => {
 		await as(ann, async (ref, ctx) => {
 			await threadOn(ref, "five times", "Why five?", ctx);
-			await ref.save!({ base: 1, markdown: LATER }, ctx);
-			await ref.save!({ base: 2, markdown: FIRST }, ctx);
+			await ref.publish!({ base: 1, markdown: LATER }, ctx);
+			await ref.publish!({ base: 2, markdown: FIRST }, ctx);
 			assert.deepEqual(
 				(await placesOf(ref, 3, ctx)).map(({ quote }) => quote),
 				["five times", null, "five times"],
@@ -250,7 +250,7 @@ describe("versions", () => {
 
 	it("follows a thread started on an old version into the newer ones", async () => {
 		await as(ann, async (ref, ctx) => {
-			await ref.save!({ base: 1, markdown: `Intro.\n\n${LATER}` }, ctx);
+			await ref.publish!({ base: 1, markdown: `Intro.\n\n${LATER}` }, ctx);
 			await threadOn(ref, "a person looks", "Who?", ctx);
 			const [then, now] = await placesOf(ref, 2, ctx);
 			assert.equal(now!.quote, "a person looks");
@@ -260,7 +260,7 @@ describe("versions", () => {
 
 	it("records which version each comment's author was reading", async () => {
 		await as(ann, async (ref, ctx) => {
-			await ref.save!({ base: 1, markdown: LATER }, ctx);
+			await ref.publish!({ base: 1, markdown: LATER }, ctx);
 			const { thread } = await threadOn(ref, "a person looks", "Who?", ctx);
 			await ref.reply!({ level: thread, version: 2, body: "Whoever is on call." }, ctx);
 			assert.deepEqual(
@@ -271,11 +271,163 @@ describe("versions", () => {
 		});
 	});
 
-	it("refuses to save over a version the writer hasn't seen", async () => {
+	it("refuses to publish over a version the writer hasn't seen", async () => {
 		await as(ann, async (ref, ctx) => {
-			await ref.save!({ base: 1, markdown: LATER }, ctx);
-			await refused(ref.save!({ base: 1, markdown: "Mine" }, ctx), "invalid", "newerVersion");
+			await ref.publish!({ base: 1, markdown: LATER }, ctx);
+			await refused(ref.publish!({ base: 1, markdown: "Mine" }, ctx), "invalid", "newerVersion");
 			assert.equal((await ref.source!({}, ctx)).markdown, LATER);
+		});
+	});
+});
+
+describe("a draft", () => {
+	const NEXT = FIRST.replace("five", "six");
+	beforeEach(() => k.role(k.pi, document, { kind: "person", person: ben.person }, "editor"));
+
+	it("is its writer's alone, while the others see that they are editing", async () => {
+		await as(ann, async (annas, ctx) => {
+			await annas.saveDraft!({ base: 1, markdown: NEXT }, ctx);
+			assert.deepEqual(await annas.draft!({}, ctx), { base: 1, markdown: NEXT });
+			await as(ben, async (bens) => {
+				const seen = await until(bens.drafters!, (rows) => rows.length === 1, within("the drafter", ctx));
+				assert.deepEqual(seen, [{ name: "Ann", isYou: false }]);
+				assert.equal(await bens.draft!({}, ctx), null);
+			});
+			const [mine] = await until(annas.drafters!, (rows) => rows.length === 1, within("the drafter", ctx));
+			assert.equal(mine!.isYou, true);
+			await annas.saveDraft!({ base: 1, markdown: FIRST }, ctx);
+			assert.equal(await annas.draft!({}, ctx), null, "with nothing changed there is no draft");
+		});
+	});
+
+	it("goes when it is published, and stays when something else is", async () => {
+		await as(ann, async (ref, ctx) => {
+			await ref.saveDraft!({ base: 1, markdown: NEXT }, ctx);
+			await ref.publish!({ base: 1, markdown: LATER }, ctx);
+			assert.deepEqual(await ref.draft!({}, ctx), { base: 1, markdown: NEXT });
+			await ref.publish!({ base: 2, markdown: NEXT, isDraft: true }, ctx);
+			assert.equal(await ref.draft!({}, ctx), null);
+			await until(ref.drafters!, (rows) => rows.length === 0, within("no drafter", ctx));
+		});
+	});
+});
+
+describe("pending fixes", () => {
+	const fixesOf = async (ref: Ref, isDone: (rows: readonly Fix[]) => boolean, ctx: Ctx) =>
+		(await until(ref.fixes!, ({ rows }) => isDone(rows), within("the fixes", ctx))).rows;
+	const fixFor = (words: string, after: string, version = 1) => {
+		const start = FIRST.indexOf(words);
+		return { version, start, end: start + words.length, after };
+	};
+
+	it("show only to Editors, who share the list", async () => {
+		await as(ann, async (annas, ctx) => {
+			await annas.addFix!(fixFor("Failed", "Broken"), ctx);
+			await as(ben, async (bens) => assert.equal(bens.fixes, undefined));
+			await k.role(k.pi, document, { kind: "person", person: ben.person }, "editor");
+			await as(ben, async (bens) => {
+				const [fix] = await fixesOf(bens, (rows) => rows.length === 1, ctx);
+				assert.deepEqual([fix!.author.name, fix!.before, fix!.after], ["Ann", "Failed", "Broken"]);
+				await bens.dropFix!({ fix: fix!.fix }, ctx);
+			});
+			await fixesOf(annas, (rows) => rows.length === 0, ctx);
+		});
+	});
+
+	it("go out in one version that names who made them", async () => {
+		await k.role(k.pi, document, { kind: "person", person: ben.person }, "editor");
+		await as(ann, async (ref, ctx) => {
+			await ref.addFix!(fixFor("Failed", "Broken"), ctx);
+			await as(ben, (bens) => bens.addFix!(fixFor("looks", "peeks"), ctx));
+			const fixes = await fixesOf(ref, (rows) => rows.length === 2, ctx);
+			const markdown = FIRST.replace("Failed", "Broken").replace("looks", "peeks");
+			await ref.publish!({ base: 1, markdown, isSmallFix: true, fixes: fixes.map(({ fix }) => fix) }, ctx);
+			const { rows } = await until(ref.versions!, ({ rows }) => rows.length === 2, within("the version", ctx));
+			assert.deepEqual([rows[1]!.isSmallFix, rows[1]!.note], [true, "Fixes by Ann, Ben"]);
+			await fixesOf(ref, (left) => left.length === 0, ctx);
+		});
+	});
+
+	it("follow their words into a new version, and go stale when those changed", async () => {
+		await as(ann, async (ref, ctx) => {
+			await ref.addFix!(fixFor("looks", "peeks"), ctx);
+			await ref.addFix!(fixFor("five", "six"), ctx);
+			const markdown = `Intro.\n\n${LATER}`;
+			await ref.publish!({ base: 1, markdown }, ctx);
+			const [kept, stale] = await fixesOf(ref, (rows) => rows[1]?.isStale === true, ctx);
+			assert.equal(stale!.before, "five");
+			assert.equal(kept!.isStale, false);
+			assert.equal(markdown.slice(kept!.start, kept!.end), "looks");
+		});
+	});
+
+	it("are refused when they change nothing, overlap another, or are on an old version", async () => {
+		await as(ann, async (ref, ctx) => {
+			await refused(ref.addFix!(fixFor("five", "five"), ctx), "invalid", "noFix");
+			await ref.addFix!(fixFor("retried five", "tried six"), ctx);
+			await refused(ref.addFix!(fixFor("five times", "often"), ctx), "invalid", "fixedAlready");
+			await ref.publish!({ base: 1, markdown: LATER }, ctx);
+			await refused(ref.addFix!(fixFor("looks", "peeks"), ctx), "invalid", "newerVersion");
+		});
+	});
+
+	it("are not published once someone took one off the list", async () => {
+		await as(ann, async (ref, ctx) => {
+			await refused(ref.publish!({ base: 1, markdown: LATER, fixes: ["gone"] }, ctx), "invalid", "gone");
+			assert.equal((await ref.source!({}, ctx)).version, 1);
+		});
+	});
+});
+
+describe("a removed thread", () => {
+	it("stays as it was until someone puts it back, and the log says who did what", async () => {
+		await as(ann, async (ref, ctx) => {
+			const { thread } = await threadOn(ref, "five times", "Why five?", ctx);
+			await ref.publish!({ base: 1, markdown: LATER, remove: [thread] }, ctx);
+			const removedIn = (version: number | undefined) =>
+				until(ref.threads!, ({ rows }) => rows[0]?.removedIn === version, within("the thread", ctx));
+			await removedIn(2);
+			await refused(ref.reply!({ level: thread, version: 1, body: "Hm" }, ctx), "invalid", "wasRemoved");
+			await refused(ref.resolve!({ level: thread }, ctx), "invalid", "wasRemoved");
+			await ref.putBack!({ thread }, ctx);
+			await removedIn(undefined);
+			await ref.reply!({ level: thread, version: 2, body: "Back" }, ctx);
+			assert.deepEqual(
+				(await logOf(ref, 2, ctx)).map(({ type, author, version }) => [type, author.name, version]),
+				[
+					["remove", "Ann", 2],
+					["restore", "Ann", undefined],
+				],
+			);
+		});
+	});
+
+	it("comes from a revision only", async () => {
+		await as(ann, async (ref, ctx) => {
+			const { thread } = await threadOn(ref, "five times", "Why five?", ctx);
+			await assert.rejects(
+				ref.publish!({ base: 1, markdown: LATER, isSmallFix: true, remove: [thread] }, ctx),
+				/a small fix removes no threads/,
+			);
+		});
+	});
+
+	it("is still removed in a document made from its files", async () => {
+		const files = await k.holding(ann, k.pi, document, async (ref, ctx) => {
+			const { thread } = await threadOn(ref, "five times", "Why five?", ctx);
+			await ref.publish!({ base: 1, markdown: LATER, remove: [thread] }, ctx);
+			await ref.publish!({ base: 2, markdown: `${LATER}!`, isSmallFix: true }, ctx);
+			return ref.files!({}, ctx);
+		});
+		const back = await k.thingIn(k.pi, "Again", { files });
+		await k.holding(ann, k.pi, back, async (ref, ctx) => {
+			const { rows } = await until(ref.threads!, ({ rows }) => rows.length === 1, within("the thread", ctx));
+			assert.equal(rows[0]!.removedIn, 2);
+			const versions = await until(ref.versions!, ({ rows }) => rows.length === 3, within("the versions", ctx));
+			assert.deepEqual(
+				versions.rows.map(({ isSmallFix }) => isSmallFix),
+				[undefined, undefined, true],
+			);
 		});
 	});
 });
