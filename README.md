@@ -62,6 +62,8 @@ merge into one you already have.
 
 ## Develop
 
+[`docs/design.md`](docs/design.md) says what is built, what is planned and why.
+
 Needs Node 26.15 or later.
 
 ```sh

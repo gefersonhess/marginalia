@@ -1,0 +1,243 @@
+# Marginalia's design
+
+What Marginalia is meant to do, and why. Each part says where it stands:
+
+- **Built**: in the code today.
+- **Planned**: decided, not built.
+- **To try**: planned, and rests on something in Pi Roam that was read in its code but never run.
+
+When the code and this document disagree on a **Built** part, the code is right and this document needs fixing.
+
+## The idea
+
+People and agents read a document together and discuss it in threads beside the text. The text and the comments are the
+focus. There is no overview map of every thread, and no phone layout.
+
+Pi Roam holds the living document. A repository can hold a copy of it, which agents read and which can bring a discussion
+back.
+
+## Reading and discussing (Built)
+
+- A thread starts on words in the text and sits in the margin beside them.
+- Comments in a thread are on one level. **Reply** stays in the thread. **Side thread** starts a new level under a comment,
+  as deep as people want.
+- Every thread, also a side thread, can be resolved. It then shows a summary, and opens to the full discussion. A resolved
+  main thread shows its summary in the text. A new reply reopens it.
+- Every thread and comment has a permanent ID.
+- Comments can hold Mermaid diagrams and Pi Roam canvases.
+- Comments are only added, never edited.
+
+### Threads and versions (Built)
+
+A document has numbered versions. A word-by-word diff moves each thread to its words in the next version:
+
+| The words | The thread |
+|---|---|
+| didn't change, or moved | stays on them |
+| changed, more than half survive | stays, labelled "Text edited", with the old wording |
+| are gone | leaves a line near where they were, which opens it with the old text |
+
+If the words come back later, so does the thread.
+
+## Drafts and publishing (Planned)
+
+Today every save is a new version. Instead, an Editor writes a draft and publishes it.
+
+- Each Editor has a draft of their own. Others see that they are editing, not the text.
+- When someone else publishes first, the draft says so and takes in their changes. Edits to different passages combine by
+  themselves. If both changed the same passage, the Editor sees both and chooses.
+
+There are two ways to publish:
+
+| | Small fix | Revision |
+|---|---|---|
+| For | typos, wording | changes to the content |
+| Number | 3.1 | 4 |
+| Threads | stay as they are | reviewed first |
+
+If a small fix changes words a thread is on, Marginalia suggests a revision instead.
+
+### Reviewing the threads (Planned)
+
+Before a revision goes out, the Editor sees every thread with a suggestion:
+
+| Thread | Suggestion |
+|---|---|
+| Open | keep, whatever happened to its words |
+| Resolved, words unchanged | keep |
+| Resolved, words changed or gone | remove |
+
+The rules work without the agent. The agent can be asked for more, such as "the new text answers this question". The Editor
+always decides. The review looks at the final text, after other people's changes were taken in.
+
+### Removed threads (Planned)
+
+A removed thread leaves the text and the margin and goes to **Removed threads**, at the end of the document. It shows its
+summary and "Added in version 1, removed in version 4", and opens to the full discussion. An Editor can put it back. In the
+versions before its removal it still shows in its place.
+
+The line near changed words then remains only for a thread that was kept although its words are gone.
+
+## The copy in a repository (Planned)
+
+The copy goes one way, from Pi Roam to the repository. Nothing is merged back, so there are no conflicts to solve. An import
+makes a new document from a copy, to restore or to look at a discussion.
+
+Today the agent can export and import a folder of Markdown files (Built). The format below replaces the Markdown thread files.
+
+### Files
+
+```
+docs/discussions/
+  README.md             every discussion, with its open questions
+  job-queue/
+    README.md           decisions, open questions, removed threads
+    discussion.yaml     the document's ID, its title and its versions
+    document.md         the newest text
+    versions/1.md       older texts
+    threads/
+      retry-three-times-eab87a929d92.yaml
+```
+
+Both `README.md` files are generated. An import reads the YAML files and the texts, never a `README.md`.
+
+An agent reads `docs/discussions/README.md` to find a discussion, then that discussion's `README.md` for the decisions, and
+opens a thread only for the reasons. A line in the repository's `AGENTS.md` should point there. Marginalia suggests the line
+and doesn't write it.
+
+### A thread's file
+
+A thread is a log: each thing that happens is an entry with its own ID, and entries are only added.
+
+```yaml
+thread: eab87a929d92
+selected_text: retry three times
+started_in: 1
+status: open
+log:
+  - id: 1f0c5a7be913
+    type: comment
+    author: Maya
+    timestamp: 2026-12-14T09:12:00Z
+    text: Three is too few for email.
+  - id: c4d81e6620fa
+    type: comment
+    in: 1f0c5a7be913
+    author: Omar
+    timestamp: 2026-12-14T09:20:00Z
+    text: How long was the last outage?
+  - id: 90ab37d5e2c8
+    type: resolve
+    in: 1f0c5a7be913
+    author: Ana
+    timestamp: 2026-12-14T09:41:00Z
+    summary: Two hours, so we need a growing delay.
+```
+
+- `in` names the comment whose side thread the entry is in. Without it, the entry is in the main thread. The log stays one
+  flat list however deep the side threads go.
+- The types are `comment`, `resolve` and `reopen`, and later `remove` and `restore`. A reply that
+  reopens a thread adds a `reopen` before it.
+- `status` is worked out from the log, so that a reader needn't. An import ignores it.
+- `selected_text`, `author`, `timestamp` and `text` are named as in [Sidemark](https://sidemark.org/specification.html). The
+  format isn't Sidemark's: that has no side threads with a summary of their own.
+
+Marginalia keeps only the newest summary of a thread today, not who resolved or reopened it and when. It has to record that
+first. Threads resolved before then have a `resolve` entry without an author or a time.
+
+Drawings on canvases and the agent's private answers are not in the files.
+
+### Syncing (To try)
+
+- An Admin chooses the repository, and a folder or a branch.
+- After a change, Marginalia waits for about 10 quiet minutes, then writes the files. **Sync now** writes them at once. With
+  no change it writes nothing.
+- The document shows one line: "Synced to docs/discussions/job-queue, 5 minutes ago" or "4 changes not synced yet".
+- If a synced file was edited by hand, Marginalia stops and says so instead of writing over it.
+
+| | A folder (default) | A branch of its own |
+|---|---|---|
+| Writes | files in the working copy | commits, without touching the working copy |
+| Commits | people do | Marginalia does |
+| Pushes | people do | only when an Admin turned it on |
+| Agents see it | beside the code | only when told where to look |
+
+Until it is pushed, the copy is only on that machine.
+
+**The repository has its own readers.** Anyone who can open it reads the whole discussion, whatever their role in Pi Roam. The
+setting says so, and says it louder for a public repository.
+
+## Who may do what
+
+The roles are Pi Roam's, given in **Share** to a person, a group or through an invite link. Each includes the ones above it.
+
+| Role | Built | Planned |
+|---|---|---|
+| Viewer | read the text, threads, summaries and old versions | read removed threads |
+| Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases | |
+| Editor | change the text, add canvases | drafts, publishing, removing threads and putting them back, **Sync now** |
+| Admin | share the document | choose where it syncs, turn on pushing |
+
+The agent comments, resolves and changes the text only when a person asks. The same will hold for publishing and removing.
+
+### Asking the agent (To try)
+
+Today, asking also needs permission to send in the Pi session the document lives in. Instead, every Participant may ask, and
+the agent asks for approval before it does more than read the document and answer.
+
+1. A Participant asks in a thread, and the agent wants to run `npm test`.
+2. The agent stops, and the thread says it waits for approval.
+3. The people who approve commands get a request in their Inbox, with the question and the exact command.
+4. The first answer counts. Allowed, that command runs, and nothing else. Declined, the agent answers with what it knows.
+
+If nobody can approve, the agent says so in the thread. It doesn't wait forever.
+
+The approval covers every tool, not only commands, since another tool could change a file too. It covers reading project files
+as well: someone could ask what is in `.env`, and the answer would be in the thread.
+
+Three permissions of Marginalia's own lift this. They are given in **Share** beside the role, on a document or on a place for
+everything below it:
+
+| Permission | Who has it |
+|---|---|
+| Agent may read the project | gets answers that read project files, without approval |
+| Agent may run commands | gets answers that run commands, without approval |
+| Approves commands | gets the requests, and allows or declines them |
+
+For example:
+
+| Group | Role | Permissions |
+|---|---|---|
+| Friends | Participant | none |
+| Team | Participant | Agent may read the project |
+| Maintainers | Editor | all three |
+
+"Agent may run commands" and "Approves commands" are close to giving someone a terminal on the machine. Only Admins give them,
+with that warning beside them.
+
+## What to try first
+
+1. A plugin's server writes files on a machine without the agent (`reachMachine`).
+2. A gate pauses a tool call until a person answers in the Inbox. Pi Roam's `rc-approvals` recipe does this for bash.
+3. The gate covers every tool, also calls inside a script.
+4. A request goes only to the people with "Approves commands", through a group too.
+5. Each question runs in a conversation of its own, so that a waiting one doesn't hold up the session's chat, and one person's
+   permissions never apply to another's question.
+
+If 3 or 5 doesn't work, asking stays limited to people who may send in the session, as today.
+
+## Order of work
+
+1. Record who resolved or reopened a thread, and when.
+2. The YAML files and both `README.md` files, with **Sync now** to a folder.
+3. Syncing by itself.
+4. Syncing to a branch, with pushing.
+5. Asking the agent with approval, and the three permissions.
+6. Drafts, publishing, the review and removed threads.
+
+## Still open
+
+- Whether a document may live elsewhere in the repository, such as `docs/rfcs/job-queue.md`, instead of `document.md` in its
+  discussion's folder.
+- Whether an Editor can share a draft for comments before publishing it.
+- Whether a comment shows the version its author was reading.
