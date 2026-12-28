@@ -63,8 +63,8 @@ import {
 import { placed } from "./fixes.ts";
 import { messages } from "./messages.ts";
 import { marginaliaPlugin } from "./plugin.ts";
-import { CommentsV1, LogV1, ThreadsV1, VersionsV1 } from "./stored-v1.ts";
-import { blockAt, type DocumentText, documentText, oneLine, trimmed } from "./text.ts";
+import { AnswersV1, CommentsV1, LogV1, ThreadsV1, VersionsV1 } from "./stored-v1.ts";
+import { blockAt, type DocumentText, documentText, oneLine, onlyPlace, trimmed } from "./text.ts";
 import { Comparison, type Range } from "./words.ts";
 
 const Id = str({ min: 1 });
@@ -80,7 +80,7 @@ const Hashes = arr(obj({ path: str(), hash: str() }));
 
 /** Every document's discussion. It checks no caller: the kind's ticks admitted them. */
 export const DiscussionStore = marginaliaPlugin.local("store", {
-	version: 4,
+	version: 5,
 	params: {},
 	members: {
 		versions: queries(Version, { ofDocument: OfDocument }),
@@ -118,7 +118,7 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		saveDraft: method(obj({ document: DocumentId, person: PersonId, name: str(), draft: Draft }), nul()),
 		dropDraft: method(OfPerson, nul()),
 		fixes: queries(Fix, { ofDocument: OfDocument }),
-		addFix: method(obj({ document: DocumentId, author: Author, fix: NewFix }), nul()),
+		addFix: method(obj({ ...By, fix: NewFix }), nul()),
 		dropFix: method(obj({ document: DocumentId, fix: Id }), nul()),
 		source: method(
 			obj({ document: DocumentId, version: opt(VersionNumber) }),
@@ -132,7 +132,11 @@ export const DiscussionStore = marginaliaPlugin.local("store", {
 		awaitSummary: method(OfLevel, nul()),
 		stopAwaiting: method(OfLevel, nul()),
 		fillSummary: method(BySummary, nul()),
-		addQuestion: method(obj({ document: DocumentId, person: PersonId, question: str() }), obj({ answer: Id })),
+		addQuestion: method(
+			obj({ document: DocumentId, person: PersonId, question: str(), level: opt(LevelId) }),
+			obj({ answer: Id }),
+		),
+		fillChange: method(obj({ document: DocumentId, answer: Id, before: str(), after: str() }), nul()),
 		fillAnswer: method(obj({ document: DocumentId, answer: Id, body: str() }), nul()),
 		discard: method(obj({ document: DocumentId, person: PersonId, answer: Id }), nul()),
 		forget: method(obj({ persons: arr(PersonId) }), nul()),
@@ -192,12 +196,9 @@ const Syncs = marginaliaPlugin.table("syncs", {
 	key: ["document"],
 });
 
-const Answers = marginaliaPlugin.table("answers", {
-	version: 1,
-	columns: { document: DocumentId, answer: str(), person: PersonId, row: json(Answer, { version: 1 }) },
-	key: ["document", "answer"],
-	indexes: { by_person: ["document", "person", "answer"] },
-});
+const Answers = evolveTable(AnswersV1, (t) =>
+	t.json("row", json(Answer, { version: 2, migrate: (old) => old as Answer })),
+);
 
 const Waits = marginaliaPlugin.table("waits", {
 	version: 1,
@@ -328,6 +329,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 		const reopened = async (tx: Tx, document: DocumentId, level: Thread | Comment, author: Author) => {
 			if (level.summary === null) return;
 			setSummary(tx, document, level, null);
+			const id = "comment" in level ? level.comment : level.thread;
+			const asked = query(Answers).where((r) => eq(r.document, document));
+			for (const { answer, row } of await allOf(tx.rows(answers, asked)))
+				if (row.level === id) tx.delete(answers, { document, answer });
 			await record(tx, document, level, { type: "reopen", author, summary: "" });
 		};
 
@@ -337,7 +342,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			if (answer === undefined)
 				return { question: "", body: attached === null ? words(body) : body.trim(), attached };
 			const found = await tx.get(answers, { document, answer });
-			if (found === undefined || found.person !== person || found.row.body === null) throw gone(`answer ${answer}`);
+			if (found === undefined || found.person !== person || !found.row.body) throw gone(`answer ${answer}`);
 			tx.delete(answers, { document, answer });
 			return { question: found.row.question, body: found.row.body, attached };
 		};
@@ -651,7 +656,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					tx.delete(drafts, { document, person });
 					return null;
 				}, ctx),
-			addFix: ({ document, author, fix: { version, start, end, after } }, ctx) =>
+			addFix: ({ document, author, person, fix: { version, start, end, after, answer } }, ctx) =>
 				self.tx(async (tx) => {
 					const newest = await latest(tx, document);
 					if (version !== newest) {
@@ -673,6 +678,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					}
 					const fix = uuidv7();
 					tx.put(fixes, { document, fix, row: { fix, author, start, end, before, after, isStale: false } });
+					if (answer !== undefined && (await tx.get(answers, { document, answer }))?.person === person)
+						tx.delete(answers, { document, answer });
 					return null;
 				}, ctx),
 			dropFix: ({ document, fix }, ctx) =>
@@ -802,11 +809,25 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				}, ctx),
 
-			addQuestion: ({ document, person, question }, ctx) =>
+			addQuestion: ({ document, person, question, level }, ctx) =>
 				self.tx(async (tx) => {
+					if (level !== undefined && (await inText(tx, document, level))[0]!.summary === null)
+						throw notResolved(level);
 					const answer = uuidv7();
-					tx.put(answers, { document, answer, person, row: { answer, question: words(question), body: null } });
+					const row = { answer, question: words(question), body: null, ...(level !== undefined && { level }) };
+					tx.put(answers, { document, answer, person, row });
 					return { answer };
+				}, ctx),
+			fillChange: ({ document, answer, before, after }, ctx) =>
+				self.tx(async (tx) => {
+					const found = await tx.get(answers, { document, answer });
+					if (found?.row.level === undefined || found.row.body !== null) throw gone(`question ${answer}`);
+					const markdown = await sourceOf(tx, document, await latest(tx, document));
+					if (onlyPlace(markdown, before) === undefined)
+						throw invalid("args", "marginalia: `before` is not in the newest version's Markdown exactly once");
+					if (before === after) throw invalid("args", "marginalia: `after` changes nothing");
+					tx.update(answers, { document, answer }, { row: { ...found.row, body: "", change: { before, after } } });
+					return null;
 				}, ctx),
 			fillAnswer: ({ document, answer, body }, ctx) =>
 				self.tx(async (tx) => {
@@ -928,4 +949,6 @@ const gone = (what: string) =>
 	invalid("args", `marginalia: ${what} is not in this document`, { message: messages.message("gone") });
 
 const notResolved = (level: string) =>
-	invalid("args", `marginalia: nobody waits for a summary of ${level} now`, { message: messages.message("gone") });
+	invalid("args", `marginalia: ${level} is not resolved, or nobody waits for its summary now`, {
+		message: messages.message("gone"),
+	});

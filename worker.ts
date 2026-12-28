@@ -35,6 +35,7 @@ import {
 	DocumentId,
 	DocumentKind,
 	Draft,
+	FIX_MAX,
 	LevelId,
 	LogEntry,
 	Markdown,
@@ -44,7 +45,7 @@ import {
 } from "./contract.ts";
 import { readFolder, writeFolder } from "./folder.ts";
 import { serveApart } from "./gate.ts";
-import { documentText, shortId } from "./text.ts";
+import { documentText, onlyPlace, shortId } from "./text.ts";
 
 const OPEN = agentTool(Workspace.name, "open");
 const DOCUMENT_FROM = `\`document\` from ${agentTool(Workspace.name, "things")} or a make's answer`;
@@ -95,6 +96,11 @@ const INSTRUCTIONS = [
 	"A person's `<marginalia-summary>` names a resolved `level`. Read its comments with threads, then call summarize once: " +
 		"what was decided and why, then anything still open, for someone who reads the document later. At most 45 words " +
 		"of plain sentences, without Markdown.",
+	"A person's `<marginalia-change>` names a resolved `level` whose outcome the text should say. Read the document's newest " +
+		"version and the level's comments and summary, then call propose once with its `answer` id. Change the shortest " +
+		"passage that will do, whole sentences, and keep what still holds. Say only what the thread settled, in the " +
+		"document's own voice and Markdown, without mentioning the thread. If the text already says it all, call answer " +
+		"instead and say so in one sentence. Don't publish: the person looks the proposal over.",
 	"A discussion can be kept in a repository: export writes its files to a folder, import brings such a folder back as " +
 		"a new document. Use docs/discussions/<name> unless the person or the repository says otherwise. Export again to " +
 		"the same folder to update it. Commit only when asked. To read a saved discussion, read its README.md, then only the " +
@@ -251,14 +257,12 @@ const TOOLS = [
 					const held = await getThingWith(DocumentKind, document, "comment", ctx);
 					const { version, markdown } = await held.source({}, ctx);
 					const { text } = documentText(markdown);
-					const start = text.indexOf(quote);
-					if (start < 0 || text.includes(quote, start + 1)) {
-						throw invalid(
-							"args",
-							`marginalia: the quote occurs ${start < 0 ? "nowhere" : "more than once"} in the text`,
-						);
+					const range = onlyPlace(text, quote);
+					if (range === undefined) {
+						const often = text.includes(quote) ? "more than once" : "nowhere";
+						throw invalid("args", `marginalia: the quote occurs ${often} in the text`);
 					}
-					return held.startThread({ version, start, end: start + quote.length, body }, ctx);
+					return held.startThread({ version, ...range, body }, ctx);
 				}, context),
 			),
 	}),
@@ -321,6 +325,27 @@ const TOOLS = [
 		execute: async ({ document, ...answer }, _api, context) => {
 			await chord(
 				async (ctx) => (await getThingWith(DocumentKind, document, "assist", ctx)).fillAnswer(answer, ctx),
+				context,
+			);
+			return answered({});
+		},
+	}),
+	defineTool({
+		name: "propose",
+		description:
+			`Proposes new words for a document's text (${DOCUMENT_FROM}), as a person's \`<marginalia-change>\` asked for by ` +
+			"its `answer` id, once. `before`: the passage to change, exactly as in the newest version's Markdown, where it " +
+			"must occur once. `after`: the Markdown to put in its place. Only that person sees it. Answers `{}`.",
+		parameters: obj({
+			document: DocumentId,
+			answer: LevelId,
+			before: str({ min: 1, max: FIX_MAX }),
+			after: str({ max: FIX_MAX }),
+		}),
+		structuredOutputSchema: obj({}),
+		execute: async ({ document, ...change }, _api, context) => {
+			await chord(
+				async (ctx) => (await getThingWith(DocumentKind, document, "assist", ctx)).fillChange(change, ctx),
 				context,
 			);
 			return answered({});

@@ -1,10 +1,12 @@
 import { Button, TextArea } from "@earendil-works/elanor-react";
+import type { Static } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useAction, useWatch } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, type Ref, useEffect, useMemo, useState } from "react";
+import type { NewFix } from "./contract.ts";
 import { fixed, placed } from "./fixes.ts";
 import { useFieldInView } from "./focus.ts";
 import styles from "./marginalia.module.css";
-import { usePage, type Write } from "./page.ts";
+import { EDITING, usePage, type Write } from "./page.ts";
 import { review, touched } from "./review.ts";
 import { documentText, sourceRange } from "./text.ts";
 import type { Range } from "./words.ts";
@@ -77,6 +79,9 @@ function FixList({ write }: { readonly write: Write }) {
 				<Button disabled={places.length === 0} onClick={publish} pending={action.pending}>
 					{t("publishFixes", latest + 1)}
 				</Button>
+				<Button disabled={places.length === 0} hierarchy="tertiary" onClick={() => set(EDITING)}>
+					{t("publishInRevision")}
+				</Button>
 			</div>
 		</section>
 	);
@@ -87,40 +92,76 @@ export function FixBox({ write, on }: { readonly write: Write; readonly on: Rang
 	const { t, doc, set } = usePage();
 	const [version] = useState(doc.latest);
 	const { source, error } = useSource(write, version);
-	const action = useAction(write);
-	const [after, setAfter] = useState<string | undefined>(undefined);
 	const field = useFieldInView();
 	const range = useMemo(
 		() => (source === undefined ? undefined : sourceRange(source, documentText(source), on)),
 		[source, on],
 	);
 	const before = range && source?.slice(range.start, range.end);
-	const text = after ?? before ?? "";
 	const close = () => set({ fixing: null });
-	const add = async () => {
-		if (range === undefined) return;
-		const result = await action.run((ctx) => write.addFix({ version, ...range, after: text }, ctx));
-		if (result.kind === "done") close();
-	};
 	return (
 		<section aria-label={t("fix")} className={styles.private}>
 			<strong>{t("fixTitle")}</strong>
-			<p className={styles.quote}>{before}</p>
-			<TextArea aria-label={t("newWords")} onValueChange={setAfter} ref={field} rows={2} value={text} />
-			<ErrorLine text={action.error ?? error} />
-			<div className={styles.acts}>
-				<Button disabled={before === undefined || text === before} onClick={add} pending={action.pending}>
-					{t("addFix")}
-				</Button>
+			<NewWords
+				before={before}
+				error={error}
+				field={field}
+				fix={range && { version, ...range }}
+				onAdded={close}
+				suggested={before}
+				write={write}
+			>
 				<Button hierarchy="tertiary" onClick={close}>
 					{t("cancel")}
 				</Button>
-			</div>
+			</NewWords>
 		</section>
 	);
 }
 
-function useSource(write: Write, version: number) {
+type NewWordsProps = {
+	readonly write: Write;
+	readonly before: string | undefined;
+	/** What the field starts with. */
+	readonly suggested: string | undefined;
+	/** What the new words are for, once that is known. */
+	readonly fix: Omit<Static<typeof NewFix>, "after"> | undefined;
+	readonly error: string | undefined;
+	readonly field?: Ref<HTMLTextAreaElement>;
+	readonly onAdded?: () => void;
+	/** The other ways out, beside adding. */
+	readonly children: ReactNode;
+};
+
+/** The words as they are, and a field for new ones that go on the list. */
+export function NewWords({ write, before, suggested, fix, error, field, onAdded, children }: NewWordsProps) {
+	const { t } = usePage();
+	const action = useAction(write);
+	const [after, setAfter] = useState<string | undefined>(undefined);
+	const text = after ?? suggested ?? "";
+	const add = async () => {
+		if (fix === undefined) return;
+		const result = await action.run((ctx) => write.addFix({ ...fix, after: text }, ctx));
+		if (result.kind === "done") onAdded?.();
+	};
+	return (
+		<>
+			<p className={styles.quote}>{before}</p>
+			<div className={styles.newWords}>
+				<TextArea aria-label={t("newWords")} onValueChange={setAfter} ref={field} rows={2} value={text} />
+			</div>
+			<ErrorLine text={action.error ?? error} />
+			<div className={styles.acts}>
+				<Button disabled={fix === undefined || text === before} onClick={add} pending={action.pending}>
+					{t("addFix")}
+				</Button>
+				{children}
+			</div>
+		</>
+	);
+}
+
+export function useSource(write: Write, version: number) {
 	const [read, setRead] = useState<{ readonly version: number; readonly markdown: string } | undefined>(undefined);
 	const { error, overlap } = useAction(write);
 	useEffect(() => {

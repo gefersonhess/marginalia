@@ -41,6 +41,12 @@ export type View = {
 	readonly isEditing: boolean;
 };
 
+/** With nothing being written or asked. */
+export const CLOSED = { starting: null, fixing: null, writing: null, asking: null, summarizing: null } as const;
+
+/** In the reader's draft. */
+export const EDITING = { ...CLOSED, open: null, base: null, isEditing: true } as const;
+
 export type Write = Access<typeof DocumentKind.contract, "write">;
 
 type TextOf<T> = T extends Messages<infer N, infer M> ? Translator<N, M> : never;

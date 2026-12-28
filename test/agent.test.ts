@@ -166,4 +166,49 @@ describe("the session's agent", () => {
 			await refused(ref.requestSummary!({ level: thread }, ctx), "invalid", "gone");
 		});
 	});
+
+	it("proposes new words for what a resolved thread settled, to the Editor who asked, who adds them", async () => {
+		const document = await made();
+		await asOwner(document, async (ref, ctx) => {
+			const { thread } = await ref.startThread!({ version: 1, start: 0, end: 11, body: "Which jobs?" }, ctx);
+			await refused(ref.proposeChange!({ level: thread }, ctx), "invalid", "gone");
+			await ref.resolve!({ level: thread, summary: "All jobs." }, ctx);
+			const { answer } = await ref.proposeChange!({ level: thread }, ctx);
+			const propose = (before: string, after: string) =>
+				script(`
+					const change = ${JSON.stringify({ document, answer, before, after })};
+					try { return { said: await ${TOOL}propose(change) }; } catch (error) { return { refused: error.message }; }`);
+			assert.match((await propose("e", "E")).refused, /exactly once/);
+			assert.match((await propose("Every job", "All jobs")).refused, /exactly once/);
+			assert.match((await propose("Failed jobs", "Failed jobs")).refused, /changes nothing/);
+			assert.deepEqual(await propose("Failed jobs", "All failed jobs"), { said: {} });
+			const { rows } = await until(ref.answers!, ({ rows }) => rows[0]?.change != null, within("the change", ctx));
+			assert.deepEqual(rows[0]!.change, { before: "Failed jobs", after: "All failed jobs" });
+			assert.equal(rows[0]!.level, thread);
+			assert.equal((await ref.source!({}, ctx)).markdown, TEXT);
+
+			await ref.addFix!({ version: 1, start: 0, end: 11, after: "All failed jobs", answer }, ctx);
+			const fixes = await until(ref.fixes!, ({ rows }) => rows.length === 1, within("the fix", ctx));
+			assert.deepEqual(
+				[fixes.rows[0]!.before, fixes.rows[0]!.after, fixes.rows[0]!.author.kind],
+				["Failed jobs", "All failed jobs", "person"],
+			);
+			await until(ref.answers!, ({ rows }) => rows.length === 0, within("no proposal left", ctx));
+		});
+	});
+
+	it("proposes nothing for a thread that was reopened meanwhile", async () => {
+		const document = await made();
+		await asOwner(document, async (ref, ctx) => {
+			const { thread } = await ref.startThread!({ version: 1, start: 0, end: 11, body: "Which jobs?" }, ctx);
+			await ref.resolve!({ level: thread, summary: "All jobs." }, ctx);
+			const { answer } = await ref.proposeChange!({ level: thread }, ctx);
+			await ref.reply!({ level: thread, version: 1, body: "Wait, not all." }, ctx);
+			await until(ref.answers!, ({ rows }) => rows.length === 0, within("no proposal left", ctx));
+			const change = JSON.stringify({ document, answer, before: "Failed jobs", after: "All failed jobs" });
+			const { refused } = await script(`
+				try { return await ${TOOL}propose(${change}); } catch (error) { return { refused: error.message }; }`);
+			assert.match(refused, /is not in this document/);
+		});
+	});
 });

@@ -18,6 +18,7 @@ import {
 	obj,
 	oneOf,
 	openStore,
+	PersonId,
 	type PiRoamPrincipal,
 	Server,
 	sqliteBackend,
@@ -75,6 +76,17 @@ const OldComments = marginaliaPlugin.table("comments", {
 	columns: { document: DocumentId, comment: str(), row: json(OldComment, { version: 1 }) },
 	key: ["document", "comment"],
 });
+const OldAnswers = marginaliaPlugin.table("answers", {
+	version: 1,
+	columns: {
+		document: DocumentId,
+		answer: str(),
+		person: PersonId,
+		row: json(obj({ answer: Id, question: str(), body: union([str(), nul()]) }), { version: 1 }),
+	},
+	key: ["document", "answer"],
+	indexes: { by_person: ["document", "person", "answer"] },
+});
 
 const OldStore = marginaliaPlugin.local("store", {
 	version: 1,
@@ -84,6 +96,8 @@ const OldStore = marginaliaPlugin.local("store", {
 
 const at = Date.parse("2026-12-14T09:12:00Z") as EpochMs;
 const maya = { kind: "person", name: "Maya" } as const;
+const person = ids.person("maya");
+const answer = { answer: "a1", question: "Why?", body: "It was a guess." };
 const COMMENT = "01900000-0000-7000-8000-000000000001";
 const asked = {
 	comment: COMMENT,
@@ -106,6 +120,7 @@ const oldServer = defineFacet((host) => {
 		const sources = self.table(OldSources);
 		const threads = self.table(OldThreads);
 		const comments = self.table(OldComments);
+		const answers = self.table(OldAnswers);
 		return {
 			fill: ({ document }, ctx) =>
 				self.tx(async (tx) => {
@@ -113,6 +128,7 @@ const oldServer = defineFacet((host) => {
 					tx.put(sources, { document, version: 1, markdown: "Retry three times." });
 					tx.put(threads, { document, thread: "t1", summary: { text: "Five.", waiting: false } });
 					tx.put(comments, { document, comment: COMMENT, row: asked });
+					tx.put(answers, { document, answer: answer.answer, person, row: answer });
 					return null;
 				}, ctx),
 		};
@@ -152,6 +168,7 @@ it("opens a discussion that 0.2.0 stored, and goes on from there", async () => {
 				{ version: 1, author: maya, note: "", at },
 			]);
 			assert.deepEqual(await comments(), [asked]);
+			assert.deepEqual((await store.answers.ofPerson.page({ document, person }, 10, context)).items, [answer]);
 			const ben = { kind: "person", name: "Ben" } as const;
 			await store.reply({ document, author: ben, comment: { level: "t1", version: 1, body: "Is it?" } }, context);
 			assert.deepEqual(

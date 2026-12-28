@@ -653,6 +653,12 @@
 	justify-content: space-between;
 }
 
+.newWords textarea {
+	min-block-size: 2lh;
+	max-block-size: 50vb;
+	field-sizing: content;
+}
+
 .chips {
 	display: flex;
 	flex-wrap: wrap;

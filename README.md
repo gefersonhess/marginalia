@@ -57,6 +57,9 @@ The last two are close to a terminal on your machine. Admins have all three.
   where it can still be read and put back.
 - **Pending fixes.** An Editor selects words, presses **Fix** and writes better ones. The fixes wait on a list that all
   Editors share, until one of them publishes them together or takes them along with a revision.
+- **Proposed changes.** On a resolved thread with a summary, an Editor presses **Propose a change**, and the agent writes what
+  the thread settled into the text. Only that Editor sees the proposal. They can reword it, then add it to the pending fixes
+  or discard it.
 - **Versions.** Everything published is a version. A thread stays with its words while most of them survive ("Text edited" shows
   the old ones). Once they are gone, a line at that place opens the thread with the old text, and the version menu opens
   every version with its threads. A comment made on another version than the one its thread started in names it, as in

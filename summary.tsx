@@ -3,16 +3,19 @@ import { TaskAltIcon } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
 import styles from "./marginalia.module.css";
 import { usePage } from "./page.ts";
+import { Proposed } from "./proposed.tsx";
 
 type Props = { readonly level: string; readonly title: string; readonly children?: ReactNode };
 
 /** What a resolved level came to. `children`: how to open what it sums up. */
 export function SummaryBox({ level, title, children }: Props) {
-	const { t, doc, view, set, comment, consult, waits, run } = usePage();
+	const { t, doc, view, set, answers, comment, consult, write, waits, run } = usePage();
 	const summary = doc.summary(level);
 	if (summary === null) return null;
 	const { text, waiting } = summary;
 	const isEditing = view.summarizing === level;
+	const editor = consult !== undefined && view.version === doc.latest ? write : undefined;
+	const proposal = answers.find((answer) => answer.level === level);
 	const edit = () => set({ summarizing: isEditing ? null : level });
 	const ask = () => run(async (ctx) => consult?.requestSummary({ level }, ctx));
 	return (
@@ -44,7 +47,17 @@ export function SummaryBox({ level, title, children }: Props) {
 						{t("askSummary")}
 					</button>
 				)}
+				{editor !== undefined && proposal === undefined && !isEditing && !waiting && text && (
+					<button
+						className={styles.link}
+						onClick={() => run((ctx) => editor.proposeChange({ level }, ctx))}
+						type="button"
+					>
+						{t("proposeChange")}
+					</button>
+				)}
 			</div>
+			{editor !== undefined && proposal !== undefined && <Proposed proposal={proposal} write={editor} />}
 		</div>
 	);
 }

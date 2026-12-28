@@ -74,6 +74,7 @@ const HOW = {
 	question: `Read the document and its threads, then answer with ${agentTool(DocumentKind.name, "answer")}.`,
 	comment: `Read the document and this thread, then answer once with ${agentTool(DocumentKind.name, "reply")}.`,
 	summary: `Read the threads, then write the summary with ${agentTool(DocumentKind.name, "summarize")}.`,
+	change: `Read the document and this thread, then propose the new words with ${agentTool(DocumentKind.name, "propose")}.`,
 } as const;
 
 function requestText(about: Readonly<Record<string, string>>, kind: RequestData["kind"], words: string): string {
