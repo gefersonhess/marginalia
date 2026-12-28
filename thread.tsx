@@ -1,13 +1,21 @@
 import { Diagram } from "@earendil-works/elanor-markdown/react";
 import { Button, CopyButton, IconButton } from "@earendil-works/elanor-react";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
-import { AddIcon, CloseIcon, ExpandMoreIcon, HostedView, LinkIcon, useLinks } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useMemo, useState } from "react";
+import {
+	CheckIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	CloseIcon,
+	HostedView,
+	LinkIcon,
+	SubdirectoryArrowRightIcon,
+	useLinks,
+} from "@earendil-works/pi-roam/v1/web";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { AskBox } from "./ask.tsx";
 import { Composer } from "./composer.tsx";
 import type { Comment } from "./contract.ts";
 import { Said } from "./doc-link.tsx";
-import type { Note } from "./layout.ts";
 import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { type Page, usePage } from "./page.ts";
@@ -35,20 +43,13 @@ export const day = (at: number) =>
 export function changesOf(thread: string, { t, doc, view: { version } }: Page): readonly string[] {
 	const later = doc.changedAfter(thread, version);
 	const removedIn = doc.removedIn(thread);
+	const isGone = doc.place(thread, version)?.quote === null;
 	return [
+		...(isGone ? [t("changedIn", doc.lastSeen(thread, version).version + 1)] : []),
 		...(doc.edit(thread, version) === undefined ? [] : [t("textEdited")]),
 		...(later === undefined ? [] : [t("changedIn", later)]),
 		...(removedIn === undefined || removedIn <= version ? [] : [t("removedLater", removedIn)]),
 	];
-}
-
-function Fold({ isOpen, onClick, children }: { isOpen: boolean; onClick: () => void; children: ReactNode }) {
-	return (
-		<button aria-expanded={isOpen} className={styles.fold} onClick={onClick} type="button">
-			<ExpandMoreIcon aria-hidden />
-			{children}
-		</button>
-	);
 }
 
 /** Copies the id a level has in exported files, for pointing an agent or a commit at it. */
@@ -74,99 +75,158 @@ function CopyThreadLink({ thread }: { readonly thread: string }) {
 	);
 }
 
-/** A closed thread: its first comment and how much is in it, or a small tag at its words when there is no room. */
-export function ClosedCard({ thread, note }: { readonly thread: string; readonly note?: Note }) {
+/** Whether a level is open or resolved, as a sign before its words. */
+function Status({ isResolved }: { readonly isResolved: boolean }) {
+	return isResolved ? <CheckIcon aria-hidden /> : <span aria-hidden className={styles.ring} />;
+}
+
+/** What a level says in one line: its summary, or its last comment while it is open. */
+function useGist(): (level: string) => string {
+	const { t, doc, nameOf } = usePage();
+	return (level) => {
+		const summary = doc.summary(level);
+		if (summary?.waiting) return t("summarizing", t("comments", doc.count(level)));
+		if (summary !== null) return summary.text || t("noSummary");
+		const last = doc.inside(level).at(-1);
+		return last === undefined ? "" : `${nameOf(last.comment)}: ${plain(last.body)}`;
+	};
+}
+
+type Listed = { readonly thread: string; readonly isOpen?: boolean };
+
+/** A thread's mark in the margin: a count while it is open, a check once it is resolved. */
+export function Pin({ thread, isOpen = false, top }: Listed & { readonly top: number }) {
 	const page = usePage();
-	const { t, doc, openThread, nameOf, wordsOf } = page;
+	const { t, doc, openThread } = page;
+	const isResolved = doc.isResolved(thread);
 	const count = doc.count(thread);
-	const place = note === undefined ? undefined : { insetBlockStart: note.top };
-	const [first] = doc.inside(thread);
-	if (first === undefined) return null;
-	if (note?.isTag) {
-		const label = t("openThreadOn", t("comments", count), wordsOf(thread));
-		return (
-			<div className={styles.tag} data-card={thread} style={place}>
-				<button aria-label={label} onClick={() => openThread(thread)} title={label} type="button">
-					<AddIcon aria-hidden />
-					{count}
-				</button>
-			</div>
-		);
-	}
-	const labels = [...(note?.isAway ? [t("on", wordsOf(thread))] : []), ...changesOf(thread, page)];
+	const left = isResolved ? doc.openSidesOf(thread).length : 0;
+	const label = [stateOf(thread, page), t("on", page.wordsOf(thread)), ...changesOf(thread, page)].join(". ");
 	return (
-		<div className={styles.card} data-card={thread} style={place}>
-			<button aria-expanded="false" className={styles.closed} onClick={() => openThread(thread)} type="button">
-				{labels.length > 0 && <small className={styles.cut}>{labels.join(". ")}</small>}
-				<span>
-					<span className={`${styles.cut} ${styles.lead}`}>
-						<strong>{nameOf(first.comment)}</strong> {plain(first.body)}
-					</span>
-					<span className={styles.more}>
-						<ExpandMoreIcon aria-hidden />
-						{count > 1 ? t("replies", count - 1) : t("reply")}
-					</span>
-				</span>
-			</button>
-		</div>
+		<button
+			aria-expanded={isOpen}
+			aria-label={label}
+			className={styles.pin}
+			data-pin={thread}
+			data-resolved={isResolved || undefined}
+			onClick={() => openThread(isOpen ? null : thread)}
+			style={{ insetBlockStart: top }}
+			title={label}
+			type="button"
+		>
+			{isResolved ? <CheckIcon aria-hidden /> : count}
+			{left > 0 && <span className={styles.dot} />}
+		</button>
 	);
 }
 
-export function OpenCard({ thread, note }: { readonly thread: string; readonly note?: Note }) {
+/** A closed thread in the list beside the text. */
+export function ListedThread({ thread }: Listed) {
 	const page = usePage();
-	const { t, doc, view, set, comment, run, openThread, resolve, wordsOf } = page;
-	const { version, base, isAllOpen } = view;
-	const isResolved = doc.isResolved(thread);
-	const isHere = doc.place(thread, version)?.quote !== null;
+	const { doc, openThread, wordsOf } = page;
+	const gist = useGist();
+	const isSettled = doc.isResolved(thread) && doc.openSidesOf(thread).length === 0;
+	return (
+		<button aria-expanded="false" className={styles.item} onClick={() => openThread(thread)} type="button">
+			<small className={styles.cut}>{[wordsOf(thread), ...changesOf(thread, page)].join(". ")}</small>
+			<span className={styles.cut}>{gist(thread)}</span>
+			<small data-live={!isSettled || undefined}>{stateOf(thread, page)}</small>
+		</button>
+	);
+}
+
+function stateOf(level: string, { t, doc }: Page): string {
+	const count = t("comments", doc.count(level));
+	const isResolved = doc.isResolved(level);
+	const left = isResolved ? doc.openSidesOf(level).length : 0;
+	return [t(isResolved ? "resolvedCount" : "openCount", count), ...(left > 0 ? [t("sidesOpen", left)] : [])].join(
+		", ",
+	);
+}
+
+/** The open thread: its main thread, or one side thread with the way back above it. */
+export function OpenCard({ thread, top }: { readonly thread: string; readonly top?: number }) {
+	const page = usePage();
+	const { t, doc, view, set, openThread, wordsOf } = page;
+	const { version, base, isUnfolded } = view;
+	const card = useRef<HTMLElement>(null);
+	useKeptStep(card, base ?? thread);
 	const removedIn = doc.removedIn(thread);
 	const isRemoved = removedIn !== undefined && removedIn <= version;
 	const start = base === null ? undefined : doc.comment(base);
-	const expand = () => {
-		const open = doc.sidesOf(thread).filter((id) => !doc.isResolved(id));
-		set({ isAllOpen: !isAllOpen, wide: new Set(), sides: new Set(isAllOpen ? [] : open) });
-	};
-	const reopen = () => run(async (ctx) => comment?.reopen({ level: thread }, ctx));
+	const level = start?.comment ?? thread;
+	const isFolded = start === undefined && !isUnfolded && doc.isResolved(thread);
+	const left = isFolded ? doc.openSidesOf(thread).length : 0;
+	const unfold = () => set({ isUnfolded: !isUnfolded });
 	return (
 		<section
 			aria-label={wordsOf(thread)}
 			className={styles.open}
 			data-card={thread}
-			style={note === undefined ? undefined : { insetBlockStart: note.top }}
+			ref={card}
+			style={top === undefined ? undefined : { insetBlockStart: top }}
 		>
 			<header className={styles.head}>
 				<strong className={`${styles.cut} ${styles.topic}`}>{wordsOf(thread)}</strong>
-				<span className={styles.hint}>{t("comments", doc.count(thread))}</span>
-				<button className={styles.link} onClick={expand} type="button">
-					{isAllOpen ? t("foldAll") : t("expandAll")}
-				</button>
-				{comment !== undefined && (
-					<button className={styles.link} onClick={() => (isResolved ? reopen() : resolve(thread))} type="button">
-						{isResolved ? t("reopenThread") : t("resolveThread")}
-					</button>
-				)}
 				<CopyThreadLink thread={thread} />
-				<CopyId level={thread} />
+				<CopyId level={level} />
 				<IconButton aria-label={t("close")} onClick={() => openThread(null)}>
 					<CloseIcon />
 				</IconButton>
 			</header>
-			{removedIn !== undefined && !isRemoved && <p className={styles.hint}>{t("removedLater", removedIn)}</p>}
-			<Wording thread={thread} />
-			{isResolved && !isHere && !isRemoved && <SummaryBox level={thread} title={t("resolvedSummary")} />}
 			{start === undefined ? (
-				<Level label={t("replyToThread")} level={thread} />
+				<>
+					{removedIn !== undefined && !isRemoved && <p className={styles.hint}>{t("removedLater", removedIn)}</p>}
+					<Wording thread={thread} />
+				</>
 			) : (
 				<>
 					<Trail thread={thread} top={start} />
-					<CommentRow comment={start} isTop />
-					<Level
-						label={t(doc.inside(start.comment).length > 0 ? "replyInSide" : "startSide")}
-						level={start.comment}
-					/>
+					<div>
+						<small className={styles.hint}>{t("sideOn")}</small>
+						<CommentRow comment={start} isTop />
+					</div>
 				</>
 			)}
+			{!isRemoved && (
+				<SummaryBox level={level}>
+					{start === undefined && (
+						<button aria-expanded={isUnfolded} className={styles.link} onClick={unfold} type="button">
+							{t(isUnfolded ? "hide" : "show", t("comments", doc.count(thread)))}
+						</button>
+					)}
+				</SummaryBox>
+			)}
+			{left > 0 && (
+				<button className={styles.link} onClick={unfold} type="button">
+					{t("sidesOpen", left)}
+				</button>
+			)}
+			{(!isFolded || isRemoved) && <Comments level={level} />}
+			<LevelEnd
+				label={t(
+					start === undefined ? "replyToThread" : doc.inside(level).length > 0 ? "replyInSide" : "startSide",
+				)}
+				level={level}
+			/>
 		</section>
 	);
+}
+
+/** Keeps the reader's place when the card goes to another level: at its top, or on the way back at the side thread left. */
+function useKeptStep(card: RefObject<HTMLElement | null>, level: string) {
+	const { doc } = usePage();
+	const shown = useRef(level);
+	useEffect(() => {
+		if (shown.current === level) return;
+		const above = doc.levels(shown.current);
+		const left = above[above.indexOf(level) - 1];
+		shown.current = level;
+		const step = left && card.current?.querySelector<HTMLElement>(`[data-side="${left}"]`);
+		const next = step || card.current?.querySelector<HTMLElement>("nav button:last-child");
+		next?.focus({ preventScroll: true });
+		(step || card.current)?.scrollIntoView({ block: "nearest" });
+	}, [card, doc, level]);
 }
 
 /** What the thread's words were, or became, in another version. */
@@ -231,76 +291,56 @@ function Wording({ thread }: { readonly thread: string }) {
 	);
 }
 
-/** The way back up from a side thread shown as the card's top. */
+/** The way back from a side thread, from the main thread down to the level above it. */
 function Trail({ thread, top }: { readonly thread: string; readonly top: Comment }) {
-	const { t, doc, set, wordsOf, nameOf } = usePage();
+	const { t, doc, openLevel, nameOf } = usePage();
 	const above = doc.levels(top.level).slice(0, -1).toReversed();
 	const steps = [
-		{ who: t("mainThread"), text: wordsOf(thread), base: null },
-		...above.map((id) => {
-			const comment = doc.comment(id)!;
-			return { who: nameOf(id), text: plain(comment.body), base: comment.level === thread ? null : id };
-		}),
+		{ level: thread, text: t("mainThread") },
+		...above.map((id) => ({ level: id, text: `${nameOf(id)}: ${plain(doc.comment(id)!.body)}` })),
 	];
-	const middle = { who: t("moreBetween", steps.length - 3), text: "", base: steps.at(-3)?.base ?? null };
+	const middle = { level: steps.at(-3)?.level ?? thread, text: t("moreBetween", steps.length - 3) };
 	const shown = steps.length <= 4 ? steps : [steps[0]!, middle, ...steps.slice(-2)];
 	return (
-		<nav className={styles.trail}>
-			{shown.map(({ who, text, base }) => (
+		<nav aria-label={t("backUp")} className={styles.trail}>
+			{shown.map(({ level, text }, i) => (
 				<button
-					key={`${base}:${who}`}
-					onClick={() => set({ base, writing: null, asking: null })}
-					title={t("backUp")}
+					key={level}
+					onClick={() => openLevel(level)}
+					style={{ paddingInlineStart: `${i}rem` }}
 					type="button"
 				>
-					<strong>{who}</strong> <span className={styles.cut}>{text}</span>
+					{i === 0 ? <ChevronLeftIcon aria-hidden /> : <SubdirectoryArrowRightIcon aria-hidden />}
+					<span className={styles.cut}>{text}</span>
 				</button>
 			))}
 		</nav>
 	);
 }
 
-function Level({ level, label }: { readonly level: string; readonly label: string }) {
+function Comments({ level }: { readonly level: string }) {
 	const { t, doc, view, set } = usePage();
-	const { isAllOpen, wide, sides, writing } = view;
+	const { wide } = view;
 	const comments = doc.inside(level);
-	const isLong = comments.length > LONG && !isAllOpen && !wide.has(level);
-	const isFolded = ({ comment }: Comment, i: number) =>
-		isLong &&
-		i > 1 &&
-		i < comments.length - 5 &&
-		!sides.has(comment) &&
-		!doc.isResolved(comment) &&
-		writing?.level !== comment;
-	const groups: { readonly isFolded: boolean; readonly comments: Comment[] }[] = [];
-	comments.forEach((comment, i) => {
-		const last = groups.at(-1);
-		if (last?.isFolded === isFolded(comment, i)) last.comments.push(comment);
-		else groups.push({ isFolded: isFolded(comment, i), comments: [comment] });
-	});
+	const isLong = comments.length > LONG && !wide.has(level);
+	const middle = isLong ? comments.slice(2, -5) : [];
+	const withSides = middle.filter(({ comment }) => doc.inside(comment).length > 0).length;
+	const rowsOf = (rows: readonly Comment[]) => rows.map((row) => <CommentRow comment={row} key={row.comment} />);
+	if (!isLong) return rowsOf(comments);
 	return (
 		<>
-			{groups.map((group) => {
-				const [first] = group.comments;
-				if (!group.isFolded || group.comments.length === 1) {
-					return group.comments.map((comment) => <CommentRow comment={comment} key={comment.comment} />);
-				}
-				const withSides = group.comments.filter(({ comment }) => doc.inside(comment).length > 0).length;
-				const { length } = group.comments;
-				return (
-					<Fold isOpen={false} key={first!.comment} onClick={() => set({ wide: new Set(wide).add(level) })}>
-						{withSides > 0 ? t("moreWithSides", length, withSides) : t("moreComments", length)}
-					</Fold>
-				);
-			})}
-			<LevelEnd label={label} level={level} />
+			{rowsOf(comments.slice(0, 2))}
+			<button className={styles.link} onClick={() => set({ wide: new Set(wide).add(level) })} type="button">
+				{withSides > 0 ? t("moreWithSides", middle.length, withSides) : t("moreComments", middle.length)}
+			</button>
+			{rowsOf(comments.slice(-5))}
 		</>
 	);
 }
 
 /** Where a level goes on: what is being written or asked there, or the way to start. */
 function LevelEnd({ level, label }: { readonly level: string; readonly label: string }) {
-	const { t, doc, view, set, comment, consult, waits, nameOf } = usePage();
+	const { t, doc, view, set, comment, consult, waits, run, resolve, nameOf } = usePage();
 	const { writing, asking } = view;
 	const last = doc.inside(level).at(-1);
 	if (asking?.about === "level" && asking.level === level) return <AskBox asking={asking} />;
@@ -320,6 +360,9 @@ function LevelEnd({ level, label }: { readonly level: string; readonly label: st
 		);
 	}
 	if (comment === undefined) return null;
+	const isResolved = doc.isResolved(level);
+	const isEmpty = last === undefined;
+	const settle = () => (isResolved ? run((ctx) => comment.reopen({ level }, ctx)) : resolve(level));
 	return (
 		<>
 			{last?.asked && (
@@ -334,21 +377,26 @@ function LevelEnd({ level, label }: { readonly level: string; readonly label: st
 						{t("askAgent")}
 					</Button>
 				)}
+				{!isEmpty && (
+					<Button hierarchy="tertiary" onClick={settle}>
+						{t(isResolved ? "reopen" : "resolve")}
+					</Button>
+				)}
 			</div>
 		</>
 	);
 }
 
 function CommentRow({ comment: row, isTop = false }: { readonly comment: Comment; readonly isTop?: boolean }) {
-	const { t, doc, set, comment, nameOf, isTooDeep, openSide } = usePage();
+	const { t, doc, set, comment, nameOf, openLevel } = usePage();
 	const { comment: id, level, replyTo, author, question, quote, body, attached, version, at } = row;
 	const target = replyTo === null ? undefined : doc.comment(replyTo);
 	const isNext = target !== undefined && doc.inside(level).at(doc.inside(level).indexOf(row) - 1) === target;
 	const name = question ? t("agentFor", author.name) : nameOf(id);
 	const isOnOther = version !== undefined && version !== doc.startedIn(row.thread);
 	const startSide = () => {
-		set({ writing: { level: id }, asking: null, starting: null });
-		if (isTooDeep(id)) openSide(id);
+		openLevel(id);
+		set({ writing: { level: id } });
 	};
 	return (
 		<>
@@ -386,7 +434,7 @@ function CommentRow({ comment: row, isTop = false }: { readonly comment: Comment
 				)}
 				{attached !== null && <Attached thing={attached} />}
 			</article>
-			{!isTop && <SideThread comment={id} />}
+			{!isTop && <SideStep comment={id} />}
 		</>
 	);
 }
@@ -415,59 +463,22 @@ function Attached({ thing }: { readonly thing: ThingId }) {
 	);
 }
 
-/** The level under a comment, folded until someone opens it. */
-function SideThread({ comment: id }: { readonly comment: string }) {
+/** The side thread under a comment, as a box that opens it on its own. */
+function SideStep({ comment: id }: { readonly comment: string }) {
 	const page = usePage();
-	const { t, doc, view, comment, run, openSide, closeSide, isTooDeep, resolve, nameOf } = page;
-	const [first] = doc.inside(id);
-	const isOpen = view.sides.has(id);
-	const isUsed = view.writing?.level === id || (view.asking?.about === "level" && view.asking.level === id);
-	if (first === undefined) {
-		return isUsed ? (
-			<div className={styles.nested}>
-				<LevelEnd label={t("startSide")} level={id} />
-			</div>
-		) : null;
-	}
-	const count = t("comments", doc.count(id));
-	const toggle = () => (isOpen ? closeSide(id) : openSide(id));
-	const reopen = () =>
-		run(
-			async (ctx) => comment?.reopen({ level: id }, ctx),
-			() => openSide(id),
-		);
+	const gist = useGist();
+	if (page.doc.inside(id).length === 0) return null;
+	const isResolved = page.doc.isResolved(id);
 	return (
-		<div className={styles.nested}>
-			{doc.isResolved(id) ? (
-				<SummaryBox level={id} title={t("sideResolved", count)}>
-					<Fold isOpen={isOpen} onClick={toggle}>
-						{t(isOpen ? "hide" : "show", count)}
-					</Fold>
-					{comment !== undefined && (
-						<button className={styles.link} onClick={reopen} type="button">
-							{t("reopen")}
-						</button>
-					)}
-				</SummaryBox>
-			) : (
-				<div className={styles.side}>
-					<Fold isOpen={isOpen} onClick={toggle}>
-						<strong>{t(isTooDeep(id) ? "goToSide" : "sideThreadCount", count)}</strong>
-						{!isOpen && (
-							<span className={styles.cut}>
-								{nameOf(first.comment)}: {plain(first.body)}
-							</span>
-						)}
-					</Fold>
-					{isOpen && comment !== undefined && (
-						<button className={styles.link} onClick={() => resolve(id)} type="button">
-							{t("resolve")}
-						</button>
-					)}
-					{isOpen && <CopyId level={id} />}
-				</div>
-			)}
-			{isOpen && <Level label={t("replyInSide")} level={id} />}
-		</div>
+		<button className={styles.sideStep} data-side={id} onClick={() => page.openLevel(id)} type="button">
+			<span className={styles.status} data-resolved={isResolved || undefined}>
+				<Status isResolved={isResolved} />
+				<span>
+					<span className={styles.gist}>{gist(id)}</span>
+					<small>{page.t("sideState", stateOf(id, page))}</small>
+				</span>
+			</span>
+			<ChevronRightIcon aria-hidden />
+		</button>
 	);
 }

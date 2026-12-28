@@ -52,6 +52,10 @@ export class Discussion {
 		);
 	}
 
+	openSidesOf(level: string): readonly string[] {
+		return this.sidesOf(level).filter((id) => !this.isResolved(id));
+	}
+
 	/** From `level` up to its thread. */
 	levels(level: string): readonly string[] {
 		const above = this.comment(level)?.level;

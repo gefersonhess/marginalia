@@ -54,7 +54,7 @@ describe("a link", () => {
 		const alerts = await make(page, "Alerts", `Built on ${link}.`);
 		await started(page, alerts, "Built", `See ${link}.`);
 		await open(page, alerts, /Built/);
-		await press(page, /See the queue/);
+		await press(page, /On “Built”/);
 		const links = await page.screen.findAllByRole("link", { name: "the queue" });
 		assert.equal(links.length, 2);
 		for (const each of links) {
@@ -80,7 +80,7 @@ describe("a link", () => {
 		await started(page, queue, "Failed jobs", `Like ${link}`);
 
 		await open(page, queue, /retried/);
-		await press(page, /Like why five/);
+		await press(page, /On “Failed jobs”/);
 		const inThread = within(await page.screen.findByRole("region", { name: "“Failed jobs”" }));
 		await page.user.click(await inThread.findByRole("link", { name: "why five" }));
 		const card = () => page.screen.findByRole("region", { name: "“five times”" });
@@ -90,6 +90,19 @@ describe("a link", () => {
 		await page.user.click(await page.screen.findByRole("link", { name: "why five" }));
 		await card();
 		await movedTo(page, queue);
+	});
+
+	it("to a thread opens it in the list of threads on a phone too", async () => {
+		const page = await paged({ viewport: { width: 390, height: 844, phone: true } });
+		const queue = await make(page, "Queue", TEXT);
+		const { thread } = await started(page, queue, "five times", "Why five?");
+		await started(page, queue, "Failed jobs", `Like ${linkTo("why five", { document: queue, thread })}`);
+		await open(page, queue, /retried/);
+		await press(page, /^Discuss/);
+		await press(page, /Like why five/);
+		await page.user.click(await page.screen.findByRole("link", { name: "why five" }));
+		const card = await page.screen.findByRole("region", { name: "“five times”" });
+		assert.ok(within(card).getByText("Why five?"));
 	});
 });
 
@@ -151,7 +164,7 @@ describe("a new document from a thread", () => {
 		const queue = await make(page, "Queue", TEXT);
 		const { thread } = await started(page, queue, "five times", "Why five?");
 		await open(page, queue, /retried/);
-		await press(page, /Why five/);
+		await press(page, /On “five times”/);
 		await press(page, "Reply to this thread");
 		await press(page, "New document");
 		await page.user.type(await page.screen.findByLabelText("Name of the new document"), "Retry policy");
