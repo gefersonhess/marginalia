@@ -40,10 +40,12 @@ The last two are close to a terminal on your machine. Admins have all three.
 
 ## What it does
 
+- **Reading.** **Read** shows the text with a small mark in the margin for each thread: a number while it is open, a check
+  once it is resolved. Press a mark to open its thread. **Discuss** lists all threads beside the text.
 - **Threads.** Select words and press Comment. Replies stay on one level. **Side thread** starts a level under a comment,
-  as deep as you like.
-- **Resolve.** Any level can be resolved, and the agent summarizes it. A resolved main thread shows its summary in the
-  text; a resolved side thread shows it in place. Both open to the original comments, and a new reply reopens them.
+  as deep as you like. A side thread opens on its own, with the comment it is about on top and the way back above it.
+- **Resolve.** Any level can be resolved, and the agent summarizes it. A resolved thread opens on its
+  summary, and from there to the original comments. A new reply reopens it.
 - **The agent.** Tick "The agent replies here" on a comment, and it answers in the thread for everyone. **Ask agent**
   shows the answer to you first; you can post it. Both go through the session's agent and use its model, and only work for
   documents that live in a session. They show in the session's chat, or for someone who can't write there, in a
@@ -61,8 +63,8 @@ The last two are close to a terminal on your machine. Admins have all three.
   the thread settled into the text. Only that Editor sees the proposal. They can reword it, then add it to the pending fixes
   or discard it.
 - **Versions.** Everything published is a version. A thread stays with its words while most of them survive ("Text edited" shows
-  the old ones). Once they are gone, a line at that place opens the thread with the old text, and the version menu opens
-  every version with its threads. A comment made on another version than the one its thread started in names it, as in
+  the old ones). Once they are gone, the thread's mark stays at that place and opens it with the old text. The version menu
+  opens every version with its threads. A comment made on another version than the one its thread started in names it, as in
   "Maya, on version 3".
 
 ## Keep a discussion in a repository

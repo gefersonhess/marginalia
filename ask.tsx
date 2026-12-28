@@ -112,7 +112,7 @@ function QuestionField({ asking, ask }: { readonly asking: Asking; readonly ask:
 
 /** Where an answer about words or a level can be posted. */
 function Posts({ asking, answer }: { readonly asking: Asking; readonly answer: string }) {
-	const { t, view, set, comment, run, isPending } = usePage();
+	const { t, view, set, comment, run, isPending, openThread, openLevel } = usePage();
 	if (comment === undefined || asking.about === "document" || asking.about === "draft") return null;
 	if (asking.about === "words") {
 		const { start, end } = asking.on;
@@ -120,7 +120,10 @@ function Posts({ asking, answer }: { readonly asking: Asking; readonly answer: s
 		const post = () =>
 			run(
 				(ctx) => comment.startThread({ version, start, end, answer }, ctx),
-				({ thread }) => set({ asking: null, starting: null, open: thread, base: null }),
+				({ thread }) => {
+					set({ asking: null, starting: null });
+					openThread(thread);
+				},
 			);
 		return (
 			<Button onClick={post} pending={isPending}>
@@ -132,7 +135,7 @@ function Posts({ asking, answer }: { readonly asking: Asking; readonly answer: s
 	const postIn = (to: string) =>
 		run(
 			(ctx) => comment.reply({ level: to, version: view.version, answer, ...(quote && { quote }) }, ctx),
-			() => set({ asking: null, ...(to === level ? {} : { sides: new Set(view.sides).add(to) }) }),
+			() => openLevel(to),
 		);
 	return (
 		<>
