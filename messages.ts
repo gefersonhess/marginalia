@@ -125,6 +125,13 @@ export const messages = marginaliaPlugin.messages({
 		saveSummary: "Save summary",
 		summary: "Summary",
 
+		proposeChange: "Propose a change",
+		proposedChange: "Proposed change to the text",
+		proposing: "The agent is writing a change to the text…",
+		proposedToYou: "Only you see this until you add it.",
+		staleChange: "The text changed since, so this no longer fits. Discard it and ask for a new one.",
+		discardChange: "Discard",
+
 		wordsChanged: (version: number) => `Version ${version} changed these words. Before:`,
 		diagramChanged: (version: number) => `Version ${version} changed the diagram. Before:`,
 		wordsEdited: (version: number) => `Version ${version} edited these words. Before:`,
@@ -241,6 +248,7 @@ export const messages = marginaliaPlugin.messages({
 		takeOff: "Take off the list",
 		staleFix:
 			"The text under this fix changed, so it stays out. Take it off, or select the words and fix them again.",
+		publishInRevision: "Publish in a revision…",
 		publishFixes: (version: number) => `Publish as version ${version}, a small fix`,
 
 		linkDocument: "Link document",
@@ -270,5 +278,6 @@ export const messages = marginaliaPlugin.messages({
 		askedQuestion: "Asked about",
 		askedReply: "Asked for a reply in",
 		askedSummary: "Asked for a summary in",
+		askedChange: "Asked to propose a change to",
 	},
 });

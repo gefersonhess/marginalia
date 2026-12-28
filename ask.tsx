@@ -80,11 +80,13 @@ function QuestionField({ asking, ask }: { readonly asking: Asking; readonly ask:
 					</button>
 				))}
 				{asking.about === "document" &&
-					answers.map(({ answer, question }) => (
-						<button key={answer} onClick={() => set({ asking: { ...asking, answer } })} type="button">
-							{question}
-						</button>
-					))}
+					answers
+						.filter(({ level }) => level === undefined)
+						.map(({ answer, question }) => (
+							<button key={answer} onClick={() => set({ asking: { ...asking, answer } })} type="button">
+								{question}
+							</button>
+						))}
 			</div>
 			<TextArea
 				aria-label={t("yourQuestion")}

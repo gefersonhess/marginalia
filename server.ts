@@ -61,6 +61,22 @@ export default defineFacet((host, self) => {
 				}
 				return null;
 			};
+			const askFor = async (
+				{ kind, words, about }: Parameters<typeof request>[1],
+				ctx: Ctx<PiRoamPrincipal>,
+				level?: string,
+			) => {
+				const { person } = personOf(ctx);
+				const asked = { document, person, question: words, ...(level !== undefined && { level }) };
+				const { answer } = await store.addQuestion(asked, ctx);
+				try {
+					await request(desk(), { kind, words, about: { answer, ...about } }, ctx);
+				} catch (error) {
+					await store.discard({ document, person, answer }, ctx);
+					throw error;
+				}
+				return { answer };
+			};
 			return {
 				sync: () =>
 					self.derive(
@@ -124,24 +140,17 @@ export default defineFacet((host, self) => {
 					}
 					return null;
 				},
-				ask: async ({ question, version, level, quote, isOnDraft }, ctx) => {
-					const { person } = personOf(ctx);
-					const { answer } = await store.addQuestion({ document, person, question }, ctx);
+				ask: ({ question, version, level, quote, isOnDraft }, ctx) => {
 					const about = {
-						answer,
 						version: String(version),
 						...(level === undefined ? {} : { level }),
 						...(quote === undefined ? {} : { quote }),
 						...(isOnDraft ? { draft: "yes" } : {}),
 					};
-					try {
-						await request(desk(), { kind: "question", words: question, about }, ctx);
-					} catch (error) {
-						await store.discard({ document, person, answer }, ctx);
-						throw error;
-					}
-					return { answer };
+					return askFor({ kind: "question", words: question, about }, ctx);
 				},
+				proposeChange: ({ level }, ctx) =>
+					askFor({ kind: "change", words: "Propose a change to the text.", about: { level } }, ctx, level),
 				discard: ({ answer }, ctx) => store.discard({ document, person: personOf(ctx).person, answer }, ctx),
 				draft: (_args, ctx) => store.draft({ document, person: personOf(ctx).person }, ctx),
 				saveDraft: (draft, ctx) => {
@@ -150,11 +159,12 @@ export default defineFacet((host, self) => {
 				},
 				dropDraft: (_args, ctx) => store.dropDraft({ document, person: personOf(ctx).person }, ctx),
 				draftFor: ({ answer }, ctx) => store.draftFor({ document, answer }, ctx),
-				addFix: (fix, ctx) => store.addFix({ document, author: by(ctx).author, fix }, ctx),
+				addFix: (fix, ctx) => store.addFix({ document, ...by(ctx), fix }, ctx),
 				dropFix: ({ fix }, ctx) => store.dropFix({ document, fix }, ctx),
 				publish: (next, ctx) => store.publish({ document, ...by(ctx), next }, ctx),
 				putBack: ({ thread }, ctx) => store.putBack({ document, author: by(ctx).author, thread }, ctx),
 				fillAnswer: (args, ctx) => store.fillAnswer({ document, ...args }, ctx),
+				fillChange: (args, ctx) => store.fillChange({ document, ...args }, ctx),
 				fillSummary: ({ level, summary }, ctx) =>
 					store.fillSummary({ document, author: by(ctx).author, level, text: summary }, ctx),
 				leaveOf: async ({ person }, ctx) => ({

@@ -44,7 +44,9 @@ const CALL_MAX = 20_000;
 const NAME_MAX = 80;
 
 const ANSWERING: ReadonlySet<string> = new Set(
-	["read", "threads", "draft", "reply", "answer", "summarize"].map((name) => agentTool(DocumentKind.name, name)),
+	["read", "threads", "draft", "reply", "answer", "propose", "summarize"].map((name) =>
+		agentTool(DocumentKind.name, name),
+	),
 );
 
 type Call = { readonly name: string; readonly arguments: Readonly<Record<string, unknown>> };

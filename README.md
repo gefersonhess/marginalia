@@ -57,6 +57,9 @@ The last two are close to a terminal on your machine. Admins have all three.
   where it can still be read and put back.
 - **Pending fixes.** An Editor selects words, presses **Fix** and writes better ones. The fixes wait on a list that all
   Editors share, until one of them publishes them together or takes them along with a revision.
+- **Proposed changes.** On a resolved thread with a summary, an Editor presses **Propose a change**, and the agent writes what
+  the thread settled into the text. Only that Editor sees the proposal. They can reword it, then add it to the pending fixes
+  or discard it.
 - **Links.** Type `[[` in a text or a comment to link another document, or paste what **Copy link** gives on a document or a
   thread. **Linked from**, at the end of a document, lists what links to it with the words around each link, from
   documents you may open.

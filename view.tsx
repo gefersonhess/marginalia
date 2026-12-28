@@ -37,7 +37,7 @@ import { arrange, NO_LAYOUT } from "./layout.ts";
 import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { messages } from "./messages.ts";
-import { type OnWords, type Page, PageContext, usePage, type View } from "./page.ts";
+import { CLOSED, EDITING, type OnWords, type Page, PageContext, usePage, type View } from "./page.ts";
 import { FixBox, PendingFixes } from "./pending.tsx";
 import { type Mark, Prose } from "./prose.tsx";
 import { AsItWas, RemovedThreads } from "./removed.tsx";
@@ -54,8 +54,6 @@ const MAKES = ["makes"] as const;
 const NONE: ReadonlySet<string> = new Set();
 const MARGIN_WIDTH = 860;
 const DEEPEST = 3;
-
-const CLOSED = { starting: null, fixing: null, writing: null, asking: null, summarizing: null } as const;
 
 type Props = ThingViewProps<typeof DocumentKind, typeof DOCUMENT_READ, string | null>;
 
@@ -311,7 +309,7 @@ function Bar({ bring, drafters, children }: BarProps) {
 			</button>
 			{others.length > 0 && <span className={styles.hint}>{t("areEditing", others)}</span>}
 			{write !== undefined && version === doc.latest && (
-				<Button hierarchy="tertiary" onClick={() => set({ ...CLOSED, open: null, base: null, isEditing: true })}>
+				<Button hierarchy="tertiary" onClick={() => set(EDITING)}>
 					{t(drafters.some(({ isYou }) => isYou) ? "continueDraft" : "editText")}
 				</Button>
 			)}

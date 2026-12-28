@@ -13,7 +13,9 @@
   meanwhile goes into the draft, and a sentence both changed is the Editor's choice.
 - Two ways to publish: a small fix, and a revision with a decision for every thread. Threads a revision removes move to the
   end of the document, where an Editor can put them back.
-- Pending fixes: Editors fix words on a list they share, and publish them together.
+- Pending fixes: Editors fix words on a list they share, and publish them together, as a small fix or in a revision.
+- **Propose a change**, on a resolved thread: the agent writes what the thread settled into the text, and an Editor looks it
+  over before it goes to the pending fixes.
 - Links between documents, and to one thread of a document. Type `[[` in a text or a comment, or paste what **Copy link**
   gives. **Linked from** lists what links to a document, with the words around each link.
 - **New document** in a comment's box starts a document from a thread, with links both ways.
