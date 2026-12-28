@@ -24,20 +24,20 @@ export type Asking = { readonly answer?: string } & (
 export type View = {
 	readonly version: number;
 	readonly open: string | null;
-	/** The level the open thread shows as its top, when people are too deep for it to show from the start. */
+	/** The side thread that the open thread shows instead of its main one, by the comment it is under. */
 	readonly base: string | null;
-	readonly sides: ReadonlySet<string>;
+	/** Shows the comments of a resolved thread, not only its summary. */
+	readonly isUnfolded: boolean;
 	/** Levels whose middle comments are shown too. */
 	readonly wide: ReadonlySet<string>;
-	readonly isAllOpen: boolean;
 	readonly starting: OnWords | null;
 	/** Words of the newest version that an Editor writes a pending fix for. */
 	readonly fixing: Range | null;
 	readonly writing: Writing | null;
 	readonly asking: Asking | null;
 	readonly summarizing: string | null;
-	readonly hasSummaries: boolean;
-	readonly hasComments: boolean;
+	/** Lists every thread beside the text, instead of marks in the margin. */
+	readonly isDiscussing: boolean;
 	readonly isEditing: boolean;
 };
 
@@ -70,9 +70,8 @@ export type Page = {
 	run<T>(call: (ctx: Context) => Promise<T>, then?: (value: T) => void): Promise<void>;
 	go(version: number): void;
 	openThread(thread: string | null): void;
-	openSide(comment: string): void;
-	closeSide(comment: string): void;
-	isTooDeep(comment: string): boolean;
+	/** Shows one level of the open thread: its main thread, or a side thread. */
+	openLevel(level: string): void;
 	resolve(level: string): void;
 	/** A thread's words as people name it: quoted, or "the diagram". */
 	wordsOf(thread: string): string;

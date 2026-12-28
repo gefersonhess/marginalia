@@ -1,14 +1,14 @@
 import { Button, TextArea } from "@earendil-works/elanor-react";
-import { TaskAltIcon } from "@earendil-works/pi-roam/v1/web";
+import { CheckIcon } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useState } from "react";
 import styles from "./marginalia.module.css";
 import { usePage } from "./page.ts";
 import { Proposed } from "./proposed.tsx";
 
-type Props = { readonly level: string; readonly title: string; readonly children?: ReactNode };
+type Props = { readonly level: string; readonly children?: ReactNode };
 
 /** What a resolved level came to. `children`: how to open what it sums up. */
-export function SummaryBox({ level, title, children }: Props) {
+export function SummaryBox({ level, children }: Props) {
 	const { t, doc, view, set, answers, comment, consult, write, waits, run } = usePage();
 	const summary = doc.summary(level);
 	if (summary === null) return null;
@@ -19,20 +19,19 @@ export function SummaryBox({ level, title, children }: Props) {
 	const edit = () => set({ summarizing: isEditing ? null : level });
 	const ask = () => run(async (ctx) => consult?.requestSummary({ level }, ctx));
 	return (
-		<div className={styles.settled} data-summary={level}>
-			<div className={styles.settledTitle}>
-				<TaskAltIcon aria-hidden />
-				<span>{title}</span>
-			</div>
+		<div className={styles.summary} data-summary={level}>
 			{isEditing ? (
 				<SummaryField level={level} text={text} />
 			) : (
-				<p className={styles.said}>
-					{waits.has(level)
-						? t("waitsForApproval")
-						: waiting
-							? t("summarizing", t("comments", doc.count(level)))
-							: text || t("noSummary")}
+				<p className={styles.status} data-resolved>
+					<CheckIcon aria-label={t("isResolved")} />
+					<span className={styles.said}>
+						{waits.has(level)
+							? t("waitsForApproval")
+							: waiting
+								? t("summarizing", t("comments", doc.count(level)))
+								: text || t("noSummary")}
+					</span>
 				</p>
 			)}
 			<div className={styles.acts}>

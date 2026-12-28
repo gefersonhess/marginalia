@@ -6,19 +6,25 @@ When the code and this document disagree on a **Built** part, the code is right 
 
 ## The idea
 
-People and agents read a document together and discuss it in threads beside the text. The text and the comments are the
-focus. There is no overview map of every thread, and no phone layout.
+People and agents read a document together and discuss it in threads beside the text. Most of the
+time people read, so the text gets the room and the threads stay small until someone opens one.
 
 Pi Roam holds the living document. A repository can hold a copy of it, which agents read and which can bring a discussion
 back.
 
 ## Reading and discussing (Built)
 
-- A thread starts on words in the text and sits in the margin beside them.
+- A thread starts on words in the text. A small mark in the margin beside them opens it: the number of comments while it is
+  open, a check once it is resolved, and a dot on the check while one of its side threads is still open.
+- **Read** shows the text, and one open thread beside it. **Discuss** lists all threads there instead, the open ones first.
+  Switching doesn't move the text.
+- On a narrow screen the open thread lies over the bottom of the text, below its words. **Discuss** takes the text's place.
 - Comments in a thread are on one level. **Reply** stays in the thread. **Side thread** starts a new level under a comment,
   as deep as people want.
-- Every thread, also a side thread, can be resolved. It then shows a summary, and opens to the full discussion. A resolved
-  main thread shows its summary in the text. A new reply reopens it.
+- Under its comment a side thread is a box with its state and its summary or last comment. Pressing it shows that side
+  thread alone, in the same place, with its comment on top. Above that, the levels it is in lead back.
+- Every thread, also a side thread, can be resolved. It then shows a summary, and opens to the full discussion. A new
+  reply reopens it.
 - Every thread and comment has a permanent ID.
 - Comments can hold Mermaid diagrams and Pi Roam canvases.
 - Comments are only added, never edited.
@@ -31,7 +37,7 @@ A document has numbered versions. A word-by-word diff moves each thread to its w
 |---|---|
 | didn't change, or moved | stays on them |
 | changed, more than half survive | stays, labelled "Text edited", with the old wording |
-| are gone | leaves a line near where they were, which opens it with the old text |
+| are gone | keeps its mark near where they were, which opens it with the old text |
 
 If the words come back later, so does the thread.
 
@@ -102,7 +108,7 @@ A removed thread leaves the text and the margin and goes to **Removed threads**,
 summary and "Added in version 1, removed in version 4", and opens to the full discussion. An Editor can put it back. Until then
 nobody can add to it. In the versions before its removal it still shows in its place.
 
-The line near changed words then remains only for a thread that was kept although its words are gone.
+A mark without words then remains only for a thread that was kept although its words are gone.
 
 ## The copy in a repository (Built)
 

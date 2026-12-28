@@ -70,6 +70,8 @@ const press = async (page: ComponentPage, name: string | RegExp) => page.user.cl
 const pick = async (page: ComponentPage, name: string) =>
 	page.user.click(within(await page.screen.findByRole("toolbar")).getByRole("button", { name }));
 const openThread = () => document.querySelector<HTMLElement>("section[data-card]")!;
+/** The mark in the margin of the only thread. */
+const MARK = /^(Open|Resolved), \d+ comments?/;
 /** Waits until the open thread says `words`: Markdown may draw them in several elements. */
 const says = (words: string) => waitFor(() => assert.ok(openThread()?.textContent.includes(words)));
 const write = async (page: ComponentPage, label: RegExp | string, text: string) =>
@@ -113,7 +115,7 @@ describe("a thread", () => {
 		await write(page, "Reply to this thread", "It was enough.");
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
 		await page.screen.findByText("It was enough.");
-		assert.equal(within(openThread()).queryByText(/Side thread,/), null);
+		assert.equal(openThread().querySelector("[data-side]"), null);
 	});
 
 	for (const [action, field] of [
@@ -136,31 +138,58 @@ describe("a thread", () => {
 		});
 	}
 
-	it("gets a side thread, on words of a comment, that folds and resolves into its summary", async () => {
+	it("gets a side thread, on words of a comment, that shows alone and resolves into its summary", async () => {
 		const { page, document: id } = await opened();
 		const { discussion, thread } = await started(page, id, "five times", "Too few for a provider that is down.");
-		await press(page, /1 comment|Reply/);
+		await discussion.reply({ level: thread, version: 1, body: "Another comment." }, context);
+		await press(page, MARK);
+		await says("Another comment.");
 		await select(page, "a provider", openThread());
 		await pick(page, "Side thread");
 		await write(page, /Start a side thread on/, "Which one?");
 		await press(page, "Start a side thread");
-		await page.screen.findByText("Which one?");
+		await says("Which one?");
+		await says("Too few for a provider that is down.");
+		assert.ok(!openThread().textContent.includes("Another comment."), "the main thread is out of the way");
 		await press(page, "Resolve");
-		await page.screen.findByText(/Side thread resolved/);
-		await waitFor(() => assert.equal(page.screen.queryByText("Which one?"), null));
+		await says("No summary yet.");
 		const [first] = await rowsOf(page, id);
 		await discussion.resolve({ level: first!.comment, summary: "All of them." }, context);
-		await page.screen.findByText("All of them.");
-		await press(page, "Show 1 comment");
-		await page.screen.findByText("Which one?");
+		await says("All of them.");
+		await says("Which one?");
+		await press(page, "Main thread");
+		await says("Another comment.");
+		const step = await button(page, /All of them\. Side thread\. Resolved, 1 comment/);
+		assert.equal(document.activeElement, step, "the reader is back at the side thread they left");
+		assert.ok(!openThread().textContent.includes("Which one?"));
 		assert.equal(openThread().dataset.card, thread);
 	});
 
-	it("shows its summary in the text once resolved, and opens again from it", async () => {
+	it("leads back from a side thread in a side thread, one level or all the way", async () => {
+		const { page, document: id } = await opened();
+		const { discussion, thread, comment } = await started(page, id, "five times", "Top.");
+		const { comment: inner } = await discussion.reply({ level: comment, version: 1, body: "Middle." }, context);
+		await discussion.reply({ level: inner, version: 1, body: "Deepest." }, context);
+		await discussion.resolve({ level: thread, summary: "Settled." }, context);
+		await press(page, "Resolved, 3 comments, 2 side threads still open. On “five times”");
+		await says("Settled.");
+		assert.equal(openThread().querySelector("[data-side]"), null, "a resolved thread shows its summary only");
+		await press(page, "2 side threads still open");
+		await press(page, /Middle\. Side thread\. Open, 2 comments/);
+		await press(page, /Deepest\. Side thread\. Open, 1 comment/);
+		await says("Deepest.");
+		await press(page, /Top\.$/);
+		await button(page, /Deepest\. Side thread/);
+		await press(page, /Deepest\. Side thread/);
+		await press(page, "Main thread");
+		await button(page, /Middle\. Side thread/);
+	});
+
+	it("shows its summary where it is once resolved, and opens again", async () => {
 		const { page, document: id } = await opened();
 		const { thread } = await started(page, id, "five times");
-		await press(page, /Reply/);
-		await press(page, "Resolve thread");
+		await press(page, MARK);
+		await press(page, "Resolve");
 		const title = page.screen.getByRole("heading", { name: "Queue" });
 		const { top } = title.getBoundingClientRect();
 		await page.screen.findByText(/The agent can only be asked in a document that lives in a session/);
@@ -168,16 +197,12 @@ describe("a thread", () => {
 		await press(page, "Write summary");
 		await write(page, "Summary", "Five it is.");
 		await press(page, "Save summary");
-		const box = await waitFor(() => {
-			const found = document.querySelector<HTMLElement>(`article [data-summary="${thread}"]`);
-			assert.ok(found?.textContent.includes("Five it is."));
-			assert.equal(found?.querySelector("textarea"), null);
-			return found!;
-		});
-		assert.equal(document.querySelector("section[data-card]"), null);
-		await page.user.click(within(box).getByRole("button", { name: "1 comment" }));
+		await waitFor(() => assert.equal(openThread().querySelector("textarea"), null));
+		await says("Five it is.");
+		assert.ok(!openThread().textContent.includes("About five times"));
+		await press(page, "Show 1 comment");
 		await says("About five times");
-		await press(page, "Reopen thread");
+		await press(page, "Reopen");
 		await waitFor(() => assert.equal(document.querySelector(`[data-summary="${thread}"]`), null));
 	});
 
@@ -192,12 +217,81 @@ describe("a thread", () => {
 		await says("Where does it fail?");
 	});
 
-	it("sits under its paragraph when there is no room beside the text", async () => {
-		const { page, document: id } = await opened({ viewport: { width: 700, height: 900, phone: false } });
+	it("lies over the bottom of the text when there is no room beside it", async () => {
+		const { page, document: id } = await opened({ viewport: { width: 390, height: 844, phone: true } });
 		await started(page, id, "five times");
-		await press(page, /Reply/);
+		const words = await waitFor(() => document.querySelector("article [data-marks]")!);
+		const { top } = words.getBoundingClientRect();
+		await press(page, MARK);
 		await says("About five times");
-		assert.ok(openThread().closest("article"));
+		assert.equal(words.getBoundingClientRect().top, top, "the text stays where it was");
+		const box = openThread().getBoundingClientRect();
+		assert.ok(box.top > top && box.bottom <= innerHeight, "the thread is in view, below its words");
+		assert.ok(document.documentElement.scrollWidth <= innerWidth, "nothing sticks out");
+	});
+});
+
+describe("reading and discussing", () => {
+	it("keeps a thread's words in sight above it on a phone, also while the reader goes through side threads", async () => {
+		const text = Array.from({ length: 12 }, (_, i) => `Paragraph ${i} of a text.`).join("\n\n");
+		const { page, document: id } = await opened(
+			{ viewport: { width: 390, height: 844, phone: true } },
+			`Failed jobs.\n\n${text}`,
+		);
+		const { comment: discussion } = await held(page, id);
+		const start = documentText(`Failed jobs.\n\n${text}`).text.indexOf("Paragraph 6");
+		const made = await discussion.startThread({ version: 1, start, end: start + 11, body: "Why six?" }, context);
+		await discussion.reply({ level: made.comment, version: 1, body: "It is even." }, context);
+		await press(page, MARK);
+		await says("Why six?");
+		const words = document.querySelector("article [data-marks]")!;
+		await waitFor(() =>
+			assert.ok(words.getBoundingClientRect().bottom <= openThread().getBoundingClientRect().top, "not hidden"),
+		);
+		const { top } = words.getBoundingClientRect();
+		await press(page, /It is even\. Side thread/);
+		await press(page, "Main thread");
+		await button(page, /It is even\. Side thread/);
+		assert.equal(words.getBoundingClientRect().top, top, "the text stays where it was");
+	});
+
+	it("marks threads beside their words, and lists them all without moving the text", async () => {
+		const { page, document: id } = await opened();
+		const { discussion, thread } = await started(page, id, "five times");
+		await started(page, id, "must", "Why must it?");
+		const [mark] = await waitFor(() => {
+			const found = page.screen.getAllByRole("button", { name: MARK });
+			assert.equal(found.length, 2);
+			return found;
+		});
+		const words = document.querySelector("article [data-marks]")!;
+		const middle = (element: Element) => {
+			const { top, bottom } = element.getBoundingClientRect();
+			return (top + bottom) / 2;
+		};
+		await waitFor(() => assert.ok(Math.abs(middle(mark!) - middle(words)) < 3, "the mark is at its words"));
+		assert.equal(openThread(), null);
+		await discussion.resolve({ level: thread, summary: "Five it is." }, context);
+		const { x, y } = words.getBoundingClientRect();
+		await press(page, "Discuss 1");
+		await button(page, /five times.*Five it is\..*Resolved, 1 comment/);
+		const now = words.getBoundingClientRect();
+		assert.deepEqual([now.x, now.y], [x, y], "the text stays where it was");
+		await press(page, /must.*Why must it\?.*Open, 1 comment/);
+		await says("Why must it?");
+		await press(page, "Read");
+		await says("Why must it?");
+	});
+
+	it("shows the list in the text's place on a phone", async () => {
+		const { page, document: id } = await opened({ viewport: { width: 390, height: 844, phone: true } });
+		await started(page, id, "five times");
+		await press(page, "Discuss 1");
+		await press(page, /five times.*Open, 1 comment/);
+		await says("About five times");
+		assert.equal(page.screen.queryByText(/Failed jobs/), null);
+		await press(page, "Read");
+		await page.screen.findByText(/Failed jobs/);
 	});
 });
 
@@ -219,7 +313,7 @@ describe("an imported discussion", () => {
 		];
 		const page = await componentPage({ viewport: { width: 1300, height: 900, phone: false } });
 		page.show(await page.make(DocumentKind, { name: "Queue", input: { files } }), DocumentView);
-		await press(page, /Maya Why five/);
+		await press(page, MARK);
 		await says("Why five?");
 		within(openThread()).getByText("imported");
 		const copied: string[] = [];
@@ -233,7 +327,7 @@ describe("a canvas in a thread", () => {
 	it("is a live board of the same place, which takes the mouse only while in use", async () => {
 		const { page, document: id } = await opened();
 		await started(page, id, "five times");
-		await press(page, /Reply/);
+		await press(page, MARK);
 		await press(page, "Reply to this thread");
 		await press(page, "Add canvas");
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
@@ -255,7 +349,7 @@ describe("the agent", () => {
 	it("keeps a comment it can't be asked about, and says why", async () => {
 		const { page, document: id } = await opened();
 		await started(page, id, "five times");
-		await press(page, /Reply/);
+		await press(page, MARK);
 		await press(page, "Reply to this thread");
 		await write(page, "Reply to this thread", "What do you think?");
 		await page.user.click(await page.screen.findByRole("checkbox"));
@@ -274,7 +368,7 @@ describe("versions", () => {
 		await page.screen.findByText("Open, words gone");
 		assert.equal(page.screen.getByRole("checkbox", { name: "Remove" }).getAttribute("aria-checked"), "false");
 		await press(page, "Publish");
-		await press(page, /Thread on “five times”, changed in version 2/);
+		await press(page, "Open, 1 comment. On “five times”. Changed in version 2");
 		await page.screen.findByText("Version 2 changed these words. Before:");
 		await press(page, "Open version 1");
 		await page.screen.findByText(/You're reading version 1/);
@@ -318,7 +412,7 @@ describe("versions", () => {
 		const said = (count: number) =>
 			waitFor(() => assert.equal(openThread().querySelectorAll("[data-comment]").length, count));
 		await started(page, id, "five times");
-		await press(page, /Reply/);
+		await press(page, MARK);
 		await press(page, "Reply to this thread");
 		await write(page, "Reply to this thread", "On the first text.");
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);

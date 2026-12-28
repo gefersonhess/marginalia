@@ -28,7 +28,7 @@ export function Composer({ heading, action, thread, after }: Props) {
 	const isEmpty = body.trim() === "" && !hasCanvas;
 
 	const send = () => {
-		const { starting, writing, sides, version } = view;
+		const { starting, writing, version } = view;
 		if (isEmpty || comment === undefined) return;
 		void page.run(
 			async (ctx) => {
@@ -40,13 +40,8 @@ export function Composer({ heading, action, thread, after }: Props) {
 				return comment.startThread({ version, start: starting.start, end: starting.end, ...says }, ctx);
 			},
 			(made: { readonly comment: string; readonly thread?: string }) => {
-				const isSide = writing !== null && page.doc.comment(writing.level) !== undefined;
-				page.set({
-					starting: null,
-					writing: null,
-					...(made.thread === undefined ? {} : { open: made.thread, base: null, sides: new Set() }),
-					...(isSide ? { sides: new Set(sides).add(writing.level) } : {}),
-				});
+				page.set({ starting: null, writing: null });
+				if (made.thread !== undefined) page.openThread(made.thread);
 				if (asksAgent) void page.run(async (ctx) => consult?.callAgent({ comment: made.comment }, ctx));
 			},
 		);

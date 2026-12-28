@@ -32,6 +32,7 @@ async function resolved(options: ComponentPageOptions = {}) {
 	const { thread } = await ref.startThread!({ ...on, body: "Is that enough for emails?" }, context);
 	await ref.resolve!({ level: thread, summary: "Emails need two hours." }, context);
 	page.render(<Screen document={document} workspace={workspace} />);
+	await page.user.click(await page.screen.findByRole("button", { name: /^Resolved, 1 comment/ }));
 	await page.screen.findByText("Emails need two hours.");
 	const press = async (name: string) => page.user.click(await page.screen.findByRole("button", { name }));
 	const asked = async () => {

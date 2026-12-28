@@ -22,6 +22,12 @@
 
 ### Changed
 
+- The document page is made for reading. The text is larger, and threads are small marks in the margin that open one at a
+  time. **Read** and **Discuss** switch between the text alone and the text with a list of all threads. The buttons for the
+  previous and next thread, and for hiding comments and summaries, are gone.
+- A resolved thread's summary shows when its thread is opened, no longer in the text.
+- A side thread opens on its own, with the comment it is about on top and the way back above it.
+- The page works on a phone.
 - The agent's `save` tool is now `publish`, and can mark a small fix and remove threads.
 
 ### Fixed
