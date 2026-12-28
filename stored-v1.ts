@@ -1,4 +1,17 @@
-import { bool, EpochMs, int, json, nul, obj, oneOf, opt, str, ThingId, union } from "@earendil-works/pi-roam/v1";
+import {
+	bool,
+	EpochMs,
+	int,
+	json,
+	nul,
+	obj,
+	oneOf,
+	opt,
+	PersonId,
+	str,
+	ThingId,
+	union,
+} from "@earendil-works/pi-roam/v1";
 import { DocumentId } from "./contract.ts";
 import { marginaliaPlugin } from "./plugin.ts";
 
@@ -61,4 +74,16 @@ export const LogV1 = marginaliaPlugin.table("log", {
 	version: 1,
 	columns: { document: DocumentId, entry: str(), row: json(LogEntry, { version: 1 }) },
 	key: ["document", "entry"],
+});
+
+export const AnswersV1 = marginaliaPlugin.table("answers", {
+	version: 1,
+	columns: {
+		document: DocumentId,
+		answer: str(),
+		person: PersonId,
+		row: json(obj({ answer: Id, question: str(), body: union([str(), nul()]) }), { version: 1 }),
+	},
+	key: ["document", "answer"],
+	indexes: { by_person: ["document", "person", "answer"] },
 });

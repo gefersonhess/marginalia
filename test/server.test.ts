@@ -474,6 +474,8 @@ describe("asking the agent", () => {
 			await ref.resolve!({ level: thread }, ctx);
 			await refused(ref.requestSummary!({ level: thread }, ctx), "invalid", "noSession");
 			await until(ref.threads!, () => summaryOf(ref, thread)?.waiting === false, within("no wait", ctx));
+			await refused(ref.proposeChange!({ level: thread }, ctx), "invalid", "noSession");
+			assert.deepEqual(ref.answers!.value.rows, []);
 		});
 	});
 });

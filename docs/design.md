@@ -69,6 +69,20 @@ A larger rewrite stays in the Editor's own draft, which only they see.
 - If the text under a fix changed meanwhile, the fix says so and stays out until an Editor redoes or removes it.
 - Everyone else sees the published text only.
 
+### Proposing a change from a thread (Built)
+
+What a resolved thread settled often belongs in the text. An Editor presses **Propose a change** beside its summary, and the
+agent writes new words for one passage.
+
+- It works on every resolved level with a summary, in the newest version. The agent reads the comments too, not only the
+  summary.
+- The proposal shows under the summary, to that Editor alone: the words as they are, and the new ones to edit. They add it to
+  the pending fixes, as theirs, or discard it.
+- Nothing reaches the text by itself. The fix goes out like any other, and **Publish in a revision…** on the list leads to the
+  Editor's draft, which takes the fixes along.
+- If the text already says it, the agent says so instead.
+- If the passage changed meanwhile, the proposal says so and can't be added. A reply that reopens the thread drops it.
+
 ### Reviewing the threads (Built)
 
 Before a revision goes out, the Editor sees every thread with a suggestion:
@@ -223,10 +237,11 @@ The roles are Pi Roam's, given in **Share** to a person, a group or through an i
 |---|---|
 | Viewer | read the text, threads, summaries, old versions and removed threads |
 | Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases |
-| Editor | write a draft, add and publish pending fixes, publish, remove threads and put them back, add canvases, **Sync now** |
+| Editor | write a draft, ask for a change from a thread, add and publish pending fixes, publish, remove threads and put them back, add canvases, **Sync now** |
 | Admin | share the document, choose where it syncs, turn on pushing |
 
 The agent comments, resolves, publishes and removes threads only when a person asks. It doesn't see the pending fixes.
+It proposes changes to the text, and an Editor adds them.
 
 ### Asking the agent (Built)
 
@@ -251,9 +266,9 @@ Participants in the session. The list is fixed once a request is sent: someone g
 Someone who lost it can still answer, so Marginalia checks who answered before the command runs.
 
 The approval covers every tool, not only commands, since another tool could change a file too. Without it the agent only gets
-Marginalia's own tools to read this one document, reply, answer and summarize. It covers reading project files as well: someone
-could ask what is in `.env`, and the answer would be in the thread. The project's `AGENTS.md` is an exception. Pi Roam gives it to
-every conversation of the session, so an answer can repeat what it says.
+Marginalia's own tools to read this one document, reply, answer, summarize and propose a change. It covers reading project
+files as well: someone could ask what is in `.env`, and the answer would be in the thread. The project's `AGENTS.md` is an
+exception. Pi Roam gives it to every conversation of the session, so an answer can repeat what it says.
 
 Three permissions of Marginalia's own lift this. They are given in **Share** beside the role, on a document or on a place for
 everything below it:

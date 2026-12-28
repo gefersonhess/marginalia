@@ -76,6 +76,12 @@ export function sourceRange(markdown: string, { blocks }: DocumentText, range: R
 	return found;
 }
 
+/** Where `words` are in `text`, or undefined when they aren't there exactly once. */
+export function onlyPlace(text: string, words: string): Range | undefined {
+	const start = text.indexOf(words);
+	return start < 0 || text.includes(words, start + 1) ? undefined : { start, end: start + words.length };
+}
+
 export const oneLine = (text: string): string => text.trim().replace(/\s+/g, " ");
 
 /** `range` without the spaces around its words, or undefined when it has none. */

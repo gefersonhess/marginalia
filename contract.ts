@@ -120,10 +120,16 @@ export type Drafter = Static<typeof Drafter>;
 
 export const Draft = obj({ base: VersionNumber, markdown: Markdown });
 
-const FIX_MAX = 20_000;
+export const FIX_MAX = 20_000;
 
-/** New words for a passage of the newest version, `start` and `end` in its Markdown. */
-export const NewFix = obj({ version: VersionNumber, start: Position, end: Position, after: str({ max: FIX_MAX }) });
+/** New words for a passage of the newest version, `start` and `end` in its Markdown. `answer`: the caller's one that proposed them. */
+export const NewFix = obj({
+	version: VersionNumber,
+	start: Position,
+	end: Position,
+	after: str({ max: FIX_MAX }),
+	answer: opt(Id),
+});
 
 /** A fix on the list that all Editors share. `isStale`: the words it changes are no longer as they were. */
 export const Fix = obj({
@@ -163,8 +169,18 @@ export const Sync = obj({
 });
 export type Sync = Static<typeof Sync>;
 
-/** An agent's answer to one person's question, listed only for them until they post it. `body` is null while it is awaited. */
-export const Answer = obj({ answer: Id, question: str(), body: union([str(), nul()]) });
+/**
+ * An agent's answer to one person's question, listed only for them until they post it. `body` is null while it is awaited.
+ * `level`: the resolved one they want the text to follow. `change`: the Markdown that the agent proposes for that, and
+ * `body` is empty then.
+ */
+export const Answer = obj({
+	answer: Id,
+	question: str(),
+	body: union([str(), nul()]),
+	level: opt(LevelId),
+	change: opt(obj({ before: str(), after: str() })),
+});
 export type Answer = Static<typeof Answer>;
 
 /** A comment, answer or level whose agent stopped until someone approves what it wants to do. */
@@ -212,11 +228,11 @@ export const NewVersion = obj({
 	isDraft: opt(bool()),
 });
 
-/** A request in a session's transcript: a private question, a comment to reply to, or a level to summarize. */
+/** A request in a session's transcript: a private question, a comment to reply to, a level to summarize, or one the text should follow. */
 export type RequestData = {
 	readonly document: string;
 	readonly name: string;
-	readonly kind: "question" | "comment" | "summary";
+	readonly kind: "question" | "comment" | "summary" | "change";
 	readonly words: string;
 };
 export const RequestEntry = marginaliaPlugin.entry<RequestData>("request");
@@ -240,7 +256,7 @@ export const ToolApproval = marginaliaPlugin.request("tool", {
 });
 
 export const DocumentKind = marginaliaPlugin.thing("document", {
-	version: 4,
+	version: 5,
 	make: { atLeast: editor },
 	/** `files`: a discussion saved in a repository, instead of a first text. */
 	input: obj({ markdown: opt(Markdown), files: opt(Files) }),
@@ -279,12 +295,19 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		/** One that says what its version says is no draft. */
 		saveDraft: method(Draft, nul()),
 		dropDraft: method(obj({}), nul()),
+		/** Asks the session's agent for new words that say what a resolved level came to. */
+		proposeChange: method(obj({ level: LevelId }), obj({ answer: Id })),
 		addFix: method(NewFix, nul()),
 		dropFix: method(obj({ fix: Id }), nul()),
 		publish: method(NewVersion, obj({ version: VersionNumber })),
 		/** Puts a removed thread back into the text. */
 		putBack: method(obj({ thread: Id }), nul()),
 		fillAnswer: method(obj({ answer: Id, body: CommentBody }), nul()),
+		/** Proposes `after` for `before`, which is in the newest version's Markdown once. */
+		fillChange: method(
+			obj({ answer: Id, before: str({ min: 1, max: FIX_MAX }), after: str({ max: FIX_MAX }) }),
+			nul(),
+		),
 		/** Writes a summary someone waits for. Refused once the level was reopened. */
 		fillSummary: method(obj({ level: LevelId, summary: CommentBody }), nul()),
 		/** The draft that a question nobody answered yet is about. */
@@ -320,6 +343,7 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 				"saveDraft",
 				"dropDraft",
 				"fixes",
+				"proposeChange",
 				"addFix",
 				"dropFix",
 				"publish",
@@ -332,7 +356,7 @@ export const DocumentKind = marginaliaPlugin.thing("document", {
 		assist: {
 			label: messages.message("tickAssist"),
 			for: "agents",
-			gives: ["read", "draftFor", "fillAnswer", "fillSummary", "leaveOf", "isApproved", "setWaiting"],
+			gives: ["read", "draftFor", "fillAnswer", "fillChange", "fillSummary", "leaveOf", "isApproved", "setWaiting"],
 			atLeast: participant,
 		},
 		project: { label: messages.message("roleReads"), for: "people", atLeast: [admin, ProjectReader] },
