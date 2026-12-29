@@ -1,18 +1,24 @@
-import type { EditorView } from "@codemirror/view";
-import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
+import { EditorView } from "@codemirror/view";
+import { Button, IconButton } from "@earendil-works/elanor-react";
+import { ErrorLine, SearchIcon, useAction, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Version } from "./contract.ts";
 import { type FieldView, FieldViews } from "./field-views.tsx";
+import { FindBar, type Finding, findingIn } from "./find-bar.tsx";
 import styles from "./marginalia.module.css";
 import { MarkdownField } from "./markdown-field.tsx";
 import { caretIn, merge, type Piece } from "./merge.ts";
+import { type Heading, headingsOf, sectionMoved } from "./outline.ts";
+import { OutlineMenu } from "./outline-menu.tsx";
 import { usePage, type Write } from "./page.ts";
 import { Prose } from "./prose.tsx";
 import { Publish } from "./publish.tsx";
 import { documentText } from "./text.ts";
+import { apply } from "./writing.ts";
 
 const SAVE_AFTER = 500;
+/** How far below the top of the page a heading stops, so that the bar there doesn't cover it. */
+const BELOW_BAR = 140;
 
 type Base = { readonly version: number; readonly markdown: string };
 type Clash = { readonly pieces: readonly Piece[]; readonly next: Base };
@@ -28,8 +34,10 @@ export function Editor({ write }: { readonly write: Write }) {
 	const [takenIn, setTakenIn] = useState<Version | undefined>(undefined);
 	const [step, setStep] = useState<"writing" | "publishing" | "discarding">("writing");
 	const field = useRef<EditorView>(null);
+	const preview = useRef<HTMLElement>(null);
 	const isNarrow = useNarrowViewport();
 	const [fieldView, setFieldView] = useState<FieldView>(isNarrow ? "write" : "both");
+	const [finding, setFinding] = useState<Finding | null>(null);
 	const typed = useRef<string | undefined>(undefined);
 	const caret = useRef<number | undefined>(undefined);
 	const { error, overlap } = useAction(write);
@@ -76,6 +84,7 @@ export function Editor({ write }: { readonly write: Write }) {
 	const settle = ({ pieces, next }: Clash) => {
 		if (pieces.some(({ text }) => text === undefined)) {
 			setClash({ pieces, next });
+			setFinding(null);
 			return;
 		}
 		if (field.current?.hasFocus) caret.current = caretIn(pieces, field.current.state.selection.main.head);
@@ -109,6 +118,30 @@ export function Editor({ write }: { readonly write: Write }) {
 
 	const draft = useDeferredValue(source);
 	const text = useMemo(() => documentText(draft), [draft]);
+	const headings = useMemo(() => headingsOf(text), [text]);
+	const find = (view: EditorView) => setFinding(findingIn(view));
+	const look = (to: FieldView) => {
+		setFieldView(to);
+		if (to === "read") setFinding(null);
+	};
+	const go = ({ at, start }: Heading) => {
+		if (fieldView === "read") {
+			preview.current?.querySelector(`[data-start="${start}"]`)?.scrollIntoView();
+			return;
+		}
+		field.current?.focus();
+		field.current?.dispatch({
+			selection: { anchor: at },
+			effects: EditorView.scrollIntoView(at, { y: "start", yMargin: BELOW_BAR }),
+		});
+	};
+	const move = (index: number, by: -1 | 1) => {
+		const view = field.current;
+		const edit = view === null ? undefined : sectionMoved(view.state.doc.toString(), index, by);
+		if (view === null || edit === undefined) return undefined;
+		apply(view, edit);
+		return edit.select[0];
+	};
 	const close = () => set({ isEditing: false, asking: null, version: latest });
 	if (base === undefined) return <p className={styles.hint}>{error ?? t("loading")}</p>;
 	if (clash !== undefined) return <Clashes clash={clash} onSettle={settle} />;
@@ -119,6 +152,16 @@ export function Editor({ write }: { readonly write: Write }) {
 		<>
 			<div className={styles.bar}>
 				<strong className={styles.current}>{t("yourDraftOf", latest + 1)}</strong>
+				<OutlineMenu headings={headings} onGo={go} onMove={move} />
+				{fieldView !== "read" && (
+					<IconButton
+						aria-label={t("findAndReplace")}
+						onClick={() => field.current && find(field.current)}
+						title={t("findAndReplace")}
+					>
+						<SearchIcon />
+					</IconButton>
+				)}
 				{step === "discarding" ? (
 					<>
 						<span>{t("discardQuestion")}</span>
@@ -139,7 +182,9 @@ export function Editor({ write }: { readonly write: Write }) {
 						{isChanged && <span className={styles.hint}>{t(isUnsaved ? "savingDraft" : "draftSaved")}</span>}
 						<Button
 							onClick={async () => {
-								if (!isUnsaved || (await save())) setStep("publishing");
+								if (isUnsaved && !(await save())) return;
+								setFinding(null);
+								setStep("publishing");
 							}}
 						>
 							{t("publishNext")}
@@ -159,6 +204,7 @@ export function Editor({ write }: { readonly write: Write }) {
 						</Button>
 					</>
 				)}
+				{finding !== null && <FindBar finding={finding} onClose={() => setFinding(null)} />}
 			</div>
 			<ErrorLine text={error} />
 			{takenIn !== undefined && (
@@ -166,12 +212,19 @@ export function Editor({ write }: { readonly write: Write }) {
 					{t("takenIn", takenIn.author.kind === "agent" ? t("agent") : takenIn.author.name, takenIn.version)}
 				</output>
 			)}
-			<FieldViews onChange={setFieldView} value={fieldView} />
+			<FieldViews place="draft" onChange={look} value={fieldView} />
 			<div className={styles.panes} data-view={fieldView}>
 				<div className={styles.page} hidden={fieldView === "read"}>
-					<MarkdownField autoFocus label={t("markdown")} onChange={change} value={source} view={field} />
+					<MarkdownField
+						autoFocus
+						label={t("markdown")}
+						onChange={change}
+						onFind={find}
+						value={source}
+						view={field}
+					/>
 				</div>
-				<article aria-label={t("preview")} className={styles.text} hidden={fieldView === "write"}>
+				<article aria-label={t("preview")} className={styles.text} hidden={fieldView === "write"} ref={preview}>
 					{text.blocks.map((block) => (
 						<Prose block={block} key={block.start} />
 					))}

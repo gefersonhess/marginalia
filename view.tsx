@@ -34,6 +34,8 @@ import { arrange, NO_LAYOUT } from "./layout.ts";
 import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { messages } from "./messages.ts";
+import { headingsOf } from "./outline.ts";
+import { OutlineMenu } from "./outline-menu.tsx";
 import { CLOSED, EDITING, type OnWords, type Page, PageContext, usePage, type View } from "./page.ts";
 import { FixBox, PendingFixes } from "./pending.tsx";
 import { type Mark, Prose } from "./prose.tsx";
@@ -180,7 +182,7 @@ export function DocumentScreen({ workspace, thing, held, route }: Props) {
 					<Editor write={write} />
 				) : (
 					<>
-						<Bar drafters={held.data.drafters}>
+						<Bar drafters={held.data.drafters} root={root} text={text}>
 							{action.error !== undefined && !isErrorRead && (
 								<Problem onClose={() => setIsErrorRead(true)} text={action.error} />
 							)}
@@ -238,13 +240,16 @@ function Problem({ text, onClose }: { readonly text: string; readonly onClose: (
 
 type BarProps = {
 	readonly drafters: readonly Drafter[];
+	readonly root: RefObject<HTMLDivElement | null>;
+	readonly text: DocumentText | undefined;
 	readonly children: ReactNode;
 };
 
-function Bar({ drafters, children }: BarProps) {
+function Bar({ drafters, root, text, children }: BarProps) {
 	const { t, document, name, doc, view, set, consult, write } = usePage();
 	const others = drafters.filter(({ isYou }) => !isYou).map(({ name }) => name);
 	const { version, isDiscussing } = view;
+	const headings = useMemo(() => (text === undefined ? [] : headingsOf(text)), [text]);
 	const left = doc.threadsIn(version).filter(({ id }) => !doc.isResolved(id)).length;
 	return (
 		<div className={styles.bar}>
@@ -265,6 +270,10 @@ function Bar({ drafters, children }: BarProps) {
 					{t(drafters.some(({ isYou }) => isYou) ? "continueDraft" : "editText")}
 				</Button>
 			)}
+			<OutlineMenu
+				headings={headings}
+				onGo={({ start }) => root.current?.querySelector(`article [data-start="${start}"]`)?.scrollIntoView()}
+			/>
 			<CopyButton
 				aria-label={t("copyDocumentLink")}
 				copiedLabel={t("copied")}

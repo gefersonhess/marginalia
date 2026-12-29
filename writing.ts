@@ -1,6 +1,7 @@
 import { defaultKeymap, history, historyKeymap, insertNewline, insertNewlineKeepIndent } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { search } from "@codemirror/search";
 import { type EditorState, type Extension, Prec, type Range } from "@codemirror/state";
 import {
 	type Command,
@@ -164,6 +165,9 @@ const LOOKS = EditorView.theme({
 		paddingInlineStart: "10px",
 	},
 	".cm-line.md-table": { whiteSpace: "pre" },
+	".cm-panels": { border: "none" },
+	".cm-searchMatch": { backgroundColor: "var(--semantic-color-background-fill-secondary-information)" },
+	".cm-searchMatch-selected": { outline: "2px solid var(--semantic-color-border-information)" },
 	".md-done": { textDecoration: "line-through", color: "var(--semantic-color-text-secondary)" },
 	".md-level-0, .md-level-0 *": { color: "var(--semantic-color-text-link)", fontWeight: "bold" },
 	".md-level-1, .md-level-1 *": { color: "var(--semantic-color-text-negative)", fontWeight: "bold" },
@@ -179,5 +183,11 @@ export const WRITING: Extension = [
 	syntaxHighlighting(COLOURS),
 	SHAPES,
 	LOOKS,
+	// The page has the fields to search with, but matches only show while there is a panel.
+	search({
+		top: true,
+		createPanel: () => ({ dom: document.createElement("div") }),
+		scrollToMatch: ({ from }) => EditorView.scrollIntoView(from, { y: "center" }),
+	}),
 	EditorView.contentAttributes.of({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
 ];
