@@ -9,7 +9,7 @@ import { documentText } from "../text.ts";
 import { DOCUMENT_READ, DocumentScreen } from "../view.tsx";
 import { inSession, propose } from "./propose-case.node.ts";
 
-const NO_ROUTE = { value: undefined, inner: [], go: () => {}, replace: () => {} };
+const NO_ROUTE = { value: null, inner: [], go: () => {}, replace: () => {} };
 const TEXT = "# Queue\n\nFailed jobs are retried **five** times. Then a person looks at them.";
 const BEFORE = "Failed jobs are retried **five** times.";
 const AFTER = `${BEFORE} Emails are retried for two hours.`;

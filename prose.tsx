@@ -1,6 +1,8 @@
 import { Diagram } from "@earendil-works/elanor-markdown/react";
 import type { Element, ElementContent } from "hast";
 import { createElement, memo, type ReactNode } from "react";
+import { DocLink } from "./doc-link.tsx";
+import { targetOf } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { type Block, textOf } from "./text.ts";
 import type { Range } from "./words.ts";
@@ -48,6 +50,13 @@ function drawn(node: ElementContent, from: number, key: string, draw: DrawText):
 		return drawn(child, start, `${key}.${i}`, draw);
 	});
 	if (!TAGS.has(node.tagName)) return children;
+	const to = node.tagName === "a" ? targetOf(String(node.properties.href)) : undefined;
+	if (to !== undefined)
+		return (
+			<DocLink key={key} to={to}>
+				{children}
+			</DocLink>
+		);
 	return createElement(node.tagName, { key, ...propsOf(node) }, ...(children.length > 0 ? children : []));
 }
 

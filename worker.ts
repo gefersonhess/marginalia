@@ -30,6 +30,7 @@ import {
 import { thingMention } from "@earendil-works/pi-roam/v1/worker/mentions";
 import { archiveOf } from "./archive.ts";
 import {
+	Backlink,
 	Comment,
 	CommentBody,
 	DocumentId,
@@ -93,6 +94,10 @@ const INSTRUCTIONS = [
 		"`attached`.",
 	"A comment's `attached` is a thing shown in it, often a canvas: look at one with " +
 		`${agentTool(BoardKind.name, "view")}, and draw on it when a person asks.`,
+	"A link to another discussion document is Markdown in a text or a comment: `[its name](marginalia:<document id>)`, or " +
+		"`(marginalia:<document id>/<thread id>)` for one thread. When a person asks for a new document from a thread, make " +
+		"it with a first line that links back to that thread, then reply in the thread with a link to it. backlinks lists what " +
+		"links to a document.",
 	"A person's `<marginalia-summary>` names a resolved `level`. Read its comments with threads, then call summarize once: " +
 		"what was decided and why, then anything still open, for someone who reads the document later. At most 45 words " +
 		"of plain sentences, without Markdown.",
@@ -224,6 +229,23 @@ const TOOLS = [
 							log: log.rows.filter(({ thread }) => thread === row.thread),
 						}));
 				}, context),
+			}),
+	}),
+	defineTool({
+		name: "backlinks",
+		description:
+			`Lists the links to a document (${DOCUMENT_FROM}) in other discussion documents: \`document\` and \`name\` say where ` +
+			"each stands, `thread` in which thread, or null in the text, and `before`, `words` and `after` what it says there. " +
+			"Answers `{ links }`.",
+		parameters: obj({ document: DocumentId }),
+		structuredOutputSchema: obj({ links: arr(Backlink) }),
+		replay: "safe",
+		execute: async ({ document }, _api, context) =>
+			answered({
+				links: await chord(
+					async (ctx) => (await getThingWith(DocumentKind, document, "read", ctx)).linkedFrom({}, ctx),
+					context,
+				),
 			}),
 	}),
 	defineTool({

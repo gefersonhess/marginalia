@@ -1,13 +1,15 @@
-import { Button, IconButton, SegmentedControl } from "@earendil-works/elanor-react";
+import { Button, CopyButton, IconButton, SegmentedControl } from "@earendil-works/elanor-react";
 import { type Context, mayMake } from "@earendil-works/pi-roam/v1";
 import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 import {
 	ChatBubbleIcon,
 	CloseIcon,
 	ErrorLine,
+	LinkIcon,
 	type ThingViewProps,
 	useAction,
 	useMessages,
+	useTargetNames,
 	useWatch,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
@@ -21,12 +23,15 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { expect, useAwaited } from "./arrivals.ts";
 import { AskBox } from "./ask.tsx";
+import { LinkedFrom } from "./backlinks.tsx";
 import { Composer } from "./composer.tsx";
-import type { DocumentKind, Drafter } from "./contract.ts";
+import { DocumentKind, type Drafter } from "./contract.ts";
 import { Discussion } from "./discussion.ts";
 import { Editor } from "./editor.tsx";
 import { arrange, NO_LAYOUT } from "./layout.ts";
+import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { messages } from "./messages.ts";
 import { CLOSED, EDITING, type OnWords, type Page, PageContext, usePage, type View } from "./page.ts";
@@ -45,7 +50,10 @@ const MAKES = ["makes"] as const;
 const NONE: ReadonlySet<string> = new Set();
 const MARGIN_WIDTH = 960;
 
-export function DocumentScreen({ workspace, held }: ThingViewProps<typeof DocumentKind, typeof DOCUMENT_READ>) {
+type Props = ThingViewProps<typeof DocumentKind, typeof DOCUMENT_READ, string | null>;
+
+export function DocumentScreen({ workspace, thing, held, route }: Props) {
+	const name = useTargetNames({ things: [thing], at: workspace }).things.get(thing)?.name ?? "";
 	const { t } = useMessages(messages);
 	const { versions, threads, places, comments } = held.data;
 	const { comment, consult, write, read } = held.can;
@@ -86,10 +94,28 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 
 	const bring = (thread: string) =>
 		requestAnimationFrame(() =>
-			root.current?.querySelector(`[data-marks~="${thread}"]`)?.scrollIntoView({ block: "center" }),
+			root.current
+				?.querySelector(`[data-marks~="${thread}"], [data-older~="${thread}"], [data-removed="${thread}"]`)
+				?.scrollIntoView({ block: "center" }),
 		);
 	const openThread = (thread: string | null) =>
 		set({ ...CLOSED, open: thread, base: null, isUnfolded: false, wide: NONE });
+	const showThread = (thread: string) => expect({ document: thing, thread });
+	const awaited = useAwaited(thing);
+	const isRead = texts[doc.latest] !== undefined;
+	useEffect(() => {
+		if (route.value !== null) expect({ document: thing, thread: route.value });
+	}, [route.value, thing]);
+	useEffect(() => {
+		if (awaited === null) return;
+		if (view.isEditing || version !== doc.latest) set({ version: doc.latest, isEditing: false });
+		else if (isRead) {
+			expect(null);
+			if (!doc.has(awaited)) return;
+			openThread(awaited);
+			bring(awaited);
+		}
+	});
 	const run: Page["run"] = async (call, then) => {
 		setIsErrorRead(false);
 		const result = await action.run(call);
@@ -98,12 +124,16 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 	const page: Page = {
 		t,
 		workspace,
+		document: thing,
+		name,
 		doc,
 		answers,
 		view,
+		read,
 		comment,
 		consult,
 		write,
+		mayMake: place.kind === "ready" && mayMake(place.held.data.makes, DocumentKind),
 		mayDraw: place.kind === "ready" && mayMake(place.held.data.makes, BoardKind),
 		waits,
 		isPending: action.pending,
@@ -117,6 +147,7 @@ export function DocumentScreen({ workspace, held }: ThingViewProps<typeof Docume
 			if (stays) bring(open);
 		},
 		openThread,
+		showThread,
 		openLevel: (level) => set({ ...CLOSED, base: doc.comment(level) === undefined ? null : level, isUnfolded: true }),
 		resolve: (level) => {
 			void run(
@@ -211,7 +242,7 @@ type BarProps = {
 };
 
 function Bar({ drafters, children }: BarProps) {
-	const { t, doc, view, set, consult, write } = usePage();
+	const { t, document, name, doc, view, set, consult, write } = usePage();
 	const others = drafters.filter(({ isYou }) => !isYou).map(({ name }) => name);
 	const { version, isDiscussing } = view;
 	const left = doc.threadsIn(version).filter(({ id }) => !doc.isResolved(id)).length;
@@ -234,6 +265,12 @@ function Bar({ drafters, children }: BarProps) {
 					{t(drafters.some(({ isYou }) => isYou) ? "continueDraft" : "editText")}
 				</Button>
 			)}
+			<CopyButton
+				aria-label={t("copyDocumentLink")}
+				copiedLabel={t("copied")}
+				icon={<LinkIcon />}
+				value={linkTo(name, { document, thread: null })}
+			/>
 			{consult !== undefined && (
 				<Button hierarchy="secondary" onClick={() => set({ ...CLOSED, asking: { about: "document" } })}>
 					{t("askAgent")}
@@ -362,6 +399,7 @@ function Reading({ text, root }: { readonly text: DocumentText; readonly root: R
 						);
 					})}
 					<RemovedThreads />
+					<LinkedFrom />
 				</article>
 				{isDiscussing ? (
 					list

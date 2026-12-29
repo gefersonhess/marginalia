@@ -110,6 +110,44 @@ nobody can add to it. In the versions before its removal it still shows in its p
 
 A mark without words then remains only for a thread that was kept although its words are gone.
 
+## Links between documents (Built)
+
+A document's text and any comment can link to another document, or to one thread in it. Every document shows what links to
+it, as Obsidian's backlinks do.
+
+**Making a link.** Typing `[[`, or pressing **Link document**, lists the documents the writer may open. More letters narrow the
+list, and Enter takes one. **Copy link**, on a document and on an open thread, copies a link to paste into any text or comment.
+
+**Following a link.** It opens the document, and a link to a thread also opens the thread. If the reader may not open the
+document, or it is gone, only the words are left. Marginalia doesn't say which of the two it is. A link never gives access, but
+its words are there for everyone who reads the text around it.
+
+**Linked from**, at the end of a document, lists the documents that link to it. Under each it shows the words around the link,
+from the newest text or from a comment. A reader gets only what stands in documents they may open; the server leaves out the rest.
+It is asked for whenever it comes into view.
+
+A link is Markdown: `[Job queue](marginalia:<document id>)`, with `/<thread id>` after it for a thread. It keeps the words it was
+written with. If it showed the current name, a rename would move every thread after it in the text. The current name shows on
+hovering.
+
+### A new document from a thread
+
+**New document** in a comment's box makes one in the same place and names it. The comment links to it, and its first line links
+back to the thread. When the comment starts the thread, the thread isn't there yet, so that line links to the document, and
+**Linked from** leads to the thread. Nothing is moved: the thread keeps its comments and stays open.
+
+It needs the right to make documents in that place, which an Editor there has. The people of the place can open the new document.
+Someone invited only to the first one can't, until it is shared with them; the box says so.
+
+The agent does the same when a person asks, and lists the links to a document with its `backlinks` tool. Answering someone who
+needs approval, it gets that before it makes or reads another document.
+
+### Left out
+
+- Obsidian's unlinked mentions: places that name a document without linking to it.
+- A graph of all links.
+- Links to one version. A link opens the newest.
+
 ## The copy in a repository (Built)
 
 The copy goes one way, from Pi Roam to the repository. Nothing is merged back, so there are no conflicts to solve. An import
@@ -123,13 +161,17 @@ The agent can also write the same files once, and makes the document of an impor
 docs/discussions/
   README.md             every discussion, with its open questions
   job-queue/
-    README.md           decisions, open questions, removed threads
+    README.md           decisions, open questions, removed threads, linked documents
     discussion.yaml     the document's ID, its title and its versions, small fixes marked
     document.md         the newest text
     versions/1.md       older texts
     threads/
       retry-three-times-eab87a929d92.yaml
 ```
+
+Links stay in the files as they were written. The discussion's `README.md` lists them under **Linked documents**, and leads to a
+document that is synced beside this one. The others show their ID. An imported document has a new ID, so links go on leading to
+the original.
 
 Both `README.md` files are generated. An import reads the YAML files and the texts, never a `README.md`.
 
@@ -241,7 +283,7 @@ The roles are Pi Roam's, given in **Share** to a person, a group or through an i
 
 | Role | May |
 |---|---|
-| Viewer | read the text, threads, summaries, old versions and removed threads |
+| Viewer | read the text, threads, summaries, old versions, removed threads, and links from documents they may open |
 | Participant | comment, start threads and side threads, resolve and reopen any thread, ask the agent, draw on canvases |
 | Editor | write a draft, ask for a change from a thread, add and publish pending fixes, publish, remove threads and put them back, add canvases, **Sync now** |
 | Admin | share the document, choose where it syncs, turn on pushing |
@@ -318,6 +360,7 @@ Five things rested on Pi Roam's code and had never been run. All five work, and 
 4. Syncing to a branch, with pushing. (Built)
 5. Asking the agent with approval, and the three permissions. (Built)
 6. Drafts, pending fixes, publishing, the review and removed threads. (Built)
+7. Links between documents, **Linked from**, and new documents from a thread. (Built)
 
 ## Still open
 

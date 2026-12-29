@@ -14,6 +14,7 @@ import {
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { DocumentKind, type Fix } from "../contract.ts";
+import { linkTo } from "../links.ts";
 import { marginaliaPlugin } from "../plugin.ts";
 import marginaliaServer from "../server.ts";
 
@@ -477,6 +478,60 @@ describe("asking the agent", () => {
 			await refused(ref.proposeChange!({ level: thread }, ctx), "invalid", "noSession");
 			assert.deepEqual(ref.answers!.value.rows, []);
 		});
+	});
+});
+
+describe("links to a document", () => {
+	const toQueue = (words = "the queue") => linkTo(words, { document, thread: null });
+	const linked = (who: Person) =>
+		as(who, async (ref, ctx) => {
+			found = await ref.linkedFrom!({}, ctx);
+		}).then(() =>
+			found.map(({ name, thread, before, words, after }) => [name, thread !== null, before + words + after]),
+		);
+	let found: Awaited<ReturnType<NonNullable<Ref["linkedFrom"]>>> = [];
+
+	it("are listed with the words around them, from texts and comments", async () => {
+		const alerts = await k.thingIn(k.pi, "Alerts", { markdown: `# Alerts\n\nBuilt on ${toQueue()}, mostly.` });
+		await k.holding(ann, k.pi, alerts, async (ref, ctx) => {
+			const start = "Alerts\n".length;
+			await ref.startThread!({ version: 1, start, end: start + 5, body: `Like ${toQueue("Queue")}?` }, ctx);
+		});
+		assert.deepEqual(await linked(ann), [
+			["Alerts", false, "Built on the queue, mostly."],
+			["Alerts", true, "Like Queue?"],
+		]);
+	});
+
+	it("follow the newest text, and leave with their document's text", async () => {
+		const alerts = await k.thingIn(k.pi, "Alerts", { markdown: `On ${toQueue()}.` });
+		await k.holding(ann, k.pi, alerts, async (ref, ctx) => {
+			await ref.publish!({ base: 1, markdown: `Now on ${toQueue()}.` }, ctx);
+			assert.deepEqual(await linked(ann), [["Alerts", false, "Now on the queue."]]);
+			await ref.publish!({ base: 2, markdown: "Alone." }, ctx);
+			assert.deepEqual(await linked(ann), []);
+		});
+	});
+
+	it("don't show from a document the reader may not open", async () => {
+		const secret = await k.thingIn(k.pi, "Secret", { markdown: `Hidden plan for ${toQueue()}.` });
+		await k.role(k.pi, secret, { kind: "person", person: ben.person }, "none");
+		assert.equal((await linked(ann)).length, 1);
+		assert.deepEqual(await linked(ben), []);
+		await k.role(k.pi, secret, { kind: "person", person: ben.person }, "viewer");
+		assert.equal((await linked(ben)).length, 1);
+	});
+
+	it("come back with an import", async () => {
+		const alerts = await k.thingIn(k.pi, "Alerts", { markdown: `On ${toQueue()}.` });
+		let files: { path: string; content: string }[] = [];
+		await k.holding(ann, k.pi, alerts, async (ref, ctx) => {
+			await ref.startThread!({ version: 1, start: 0, end: 2, body: `See ${toQueue()}` }, ctx);
+			files = [...(await ref.files!({}, ctx))];
+		});
+		assert.match(files[0]!.content, /## Linked documents\n\n- the queue · `\w+`\n$/);
+		await k.thingIn(k.pi, "Copy", { files });
+		assert.deepEqual((await linked(ann)).filter(([name]) => name === "Copy").length, 2);
 	});
 });
 

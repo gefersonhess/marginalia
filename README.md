@@ -62,6 +62,11 @@ The last two are close to a terminal on your machine. Admins have all three.
 - **Proposed changes.** On a resolved thread with a summary, an Editor presses **Propose a change**, and the agent writes what
   the thread settled into the text. Only that Editor sees the proposal. They can reword it, then add it to the pending fixes
   or discard it.
+- **Links.** Type `[[` in a text or a comment to link another document, or paste what **Copy link** gives on a document or a
+  thread. **Linked from**, at the end of a document, lists what links to it with the words around each link, from
+  documents you may open.
+- **New documents from a thread.** **New document** in a comment's box makes one, for people who may make documents
+  in that place. The comment links to it, and it links back.
 - **Versions.** Everything published is a version. A thread stays with its words while most of them survive ("Text edited" shows
   the old ones). Once they are gone, the thread's mark stays at that place and opens it with the old text. The version menu
   opens every version with its threads. A comment made on another version than the one its thread started in names it, as in

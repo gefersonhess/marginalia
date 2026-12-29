@@ -92,6 +92,25 @@ const comment = (ref: Held, ctx: Ctx<PiRoamPrincipal>, body = "Three is few.") =
 afterEach(() => rm(top, { recursive: true, force: true }));
 
 describe("syncing to a folder", () => {
+	it("leads from one discussion to another that is synced beside it", async () => {
+		const retries = await root(async (ctx) => {
+			const by = { kind: "plugin", plugin: ids.plugin("gefersonhess.marginalia") } as const;
+			const markdown = `From [the queue](marginalia:${document}).`;
+			const made = { workspace: pi, name: "Retries", input: { markdown }, by };
+			return (await makeThing(await ctx.get(Things, {}), DocumentKind, made, ctx)).thing;
+		});
+		await asOwner(async (ref, ctx) => {
+			await ref.syncTo!({ target: target() }, ctx);
+			const other = await ctx.get(DocumentKind.contract, { workspace: pi, thing: retries });
+			await until(other.state, () => other.syncTo !== undefined, within("the other document", ctx));
+			await other.syncTo!({ target: target({ folder: "docs/discussions/retries" }) }, ctx);
+			await other.syncNow!({}, ctx);
+			await synced(other, ctx);
+			const readme = await readFile(join(repository, "docs/discussions/retries/README.md"), "utf8");
+			assert.match(readme, /## Linked documents\n\n- \[the queue\]\(<\.\.\/job-queue\/README\.md>\)\n$/);
+		});
+	});
+
 	it("writes the files of a discussion and the list of all, and counts what is new since", async () => {
 		await asOwner(async (ref, ctx) => {
 			await comment(ref, ctx);

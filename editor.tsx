@@ -1,7 +1,8 @@
-import { Button, TextArea } from "@earendil-works/elanor-react";
+import { Button } from "@earendil-works/elanor-react";
 import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Version } from "./contract.ts";
+import { LinkField } from "./link-field.tsx";
 import styles from "./marginalia.module.css";
 import { caretIn, merge, type Piece } from "./merge.ts";
 import { usePage, type Write } from "./page.ts";
@@ -163,14 +164,7 @@ export function Editor({ write }: { readonly write: Write }) {
 				</output>
 			)}
 			<div className={styles.panes}>
-				<TextArea
-					aria-label={t("markdown")}
-					autoFocus
-					monospace
-					onValueChange={change}
-					ref={field}
-					value={source}
-				/>
+				<LinkField aria-label={t("markdown")} autoFocus field={field} monospace onChange={change} value={source} />
 				<article aria-label={t("preview")} className={styles.text}>
 					{text.blocks.map((block) => (
 						<Prose block={block} key={block.start} />

@@ -1,5 +1,5 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { ForumIcon, requestForm, thingPage } from "@earendil-works/pi-roam/v1/web";
+import { ForumIcon, type RouteShape, requestForm, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { thingMention } from "@earendil-works/pi-roam/v1/web/mentions";
 import { entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
 import { ApprovalDescription } from "./approval.tsx";
@@ -8,6 +8,12 @@ import { messages } from "./messages.ts";
 import { RequestRow } from "./request-row.tsx";
 import { SYNC_READ, SyncSettings } from "./sync-settings.tsx";
 import { DOCUMENT_READ, DocumentScreen } from "./view.tsx";
+
+/** The thread a link asks for. */
+const threadRoute: RouteShape<string | null> = {
+	parse: ([thread = null, ...inner]) => ({ value: thread, inner }),
+	format: (thread) => (thread === null ? [] : [thread]),
+};
 
 export default defineFacet((_host, self) => {
 	thingPage(self, DocumentKind, {
@@ -21,6 +27,7 @@ export default defineFacet((_host, self) => {
 				component: DocumentScreen,
 				read: DOCUMENT_READ,
 				keepMounted: true,
+				route: threadRoute,
 			},
 		],
 		settings: { component: SyncSettings, read: SYNC_READ },

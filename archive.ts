@@ -12,6 +12,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { parse, stringify } from "yaml";
 import type { Author, Comment, LogEntry, Place, Thread, Version } from "./contract.ts";
+import { linksIn } from "./links.ts";
 import { type DocumentText, documentText, oneLine, shortId, slugOf } from "./text.ts";
 import type { Range } from "./words.ts";
 
@@ -165,11 +166,12 @@ export function removalIn(log: readonly ArchivedEntry[]): number | undefined {
 
 const isResolved = ({ thread, log }: ArchivedThread) => summariesIn(log).has(thread);
 
-export function filesOf(archive: Archive): readonly ArchiveFile[] {
+/** `beside`: the folders next to this one that hold other documents, by the document's id. */
+export function filesOf(archive: Archive, beside: ReadonlyMap<string, string> = new Map()): readonly ArchiveFile[] {
 	const { document, name, versions, threads } = archive;
 	const latest = versions.at(-1)?.version ?? 0;
 	return [
-		{ path: INDEX, content: indexOf(archive) },
+		{ path: INDEX, content: indexOf(archive, beside) },
 		{
 			path: DISCUSSION,
 			content: yaml({
@@ -235,7 +237,7 @@ const happenedIn = ({ author, at, version, summary }: ArchivedEvent) => ({
 	...(summary === "" ? {} : { summary }),
 });
 
-function indexOf({ name, versions, threads }: Archive): string {
+function indexOf({ document, name, versions, threads }: Archive, beside: ReadonlyMap<string, string>): string {
 	const latest = versions.at(-1)?.version ?? 0;
 	const removed = threads.filter(isRemoved);
 	const inText = threads.filter((thread) => !isRemoved(thread));
@@ -255,6 +257,17 @@ function indexOf({ name, versions, threads }: Archive): string {
 	};
 	const list = (title: string, rows: readonly ArchivedThread[]) =>
 		rows.length === 0 ? [] : [`## ${title}`, rows.map(row).join("\n")];
+	const said = threads.flatMap(({ log }) => log.flatMap((entry) => (entry.type === "comment" ? [entry.body] : [])));
+	const linked = new Map<string, string>();
+	for (const link of [versions.at(-1)?.markdown ?? "", ...said].flatMap(linksIn)) {
+		if (shortId(link.document) === document) continue;
+		const folder = beside.get(link.document);
+		const thread = link.thread === null ? "" : `, thread \`${shortId(link.thread)}\``;
+		const words = linkText(link.words);
+		const where =
+			folder === undefined ? `${words} · \`${shortId(link.document)}\`` : `[${words}](<../${folder}/${INDEX}>)`;
+		linked.set(`${link.document}/${link.thread}`, `- ${where}${thread}`);
+	}
 	return paragraphs(
 		GENERATED,
 		`# ${oneLine(name)}`,
@@ -264,6 +277,7 @@ function indexOf({ name, versions, threads }: Archive): string {
 		...list("Decisions", resolved),
 		...list("Open questions", open),
 		...list("Removed threads", removed),
+		...(linked.size === 0 ? [] : ["## Linked documents", [...linked.values()].join("\n")]),
 	);
 }
 
