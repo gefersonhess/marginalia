@@ -1,4 +1,5 @@
 import { nextItem, shifted } from "./lists.ts";
+import { fromCells } from "./tables.ts";
 
 /** What a field holds, and the part of it that is selected. */
 export type Selected = { readonly text: string; readonly start: number; readonly end: number };
@@ -17,6 +18,7 @@ const HELD: Readonly<Record<Star, RegExp>> = {
 	"*": /(?<!\*)\*(?=[^\s*])([^*]+)(?<=\S)\*(?!\*)/g,
 };
 const STRAY: Readonly<Record<Star, RegExp>> = { "**": /\*\*/, "*": /(?<!\*)\*(?!\*)/ };
+const LED = /^([ \t]*)(#{1,6} |> |[-*+] \[[ xX]\] |[-*+] |\d{1,9}[.)] )?/;
 const LEAD = /^\s*(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?|#{1,6}\s+|>\s?)?/;
 
 /** What a key does to the Markdown in a field, or undefined when it only does what it always does. */
@@ -36,18 +38,52 @@ export function pressed(selected: Selected, { key, isCommand, shift }: Press): E
 	return key === "Tab" ? shifted(selected, shift) : undefined;
 }
 
-/** A web address pasted over words becomes a link on them. */
+/** A web address pasted over words becomes a link on them, and spreadsheet cells become a table. */
 export function pasted(selected: Selected, clipboard: string): Edit | undefined {
+	if (isInCode(selected)) return undefined;
+	const cells = isInRow(selected) ? undefined : fromCells(clipboard);
+	if (cells !== undefined) return asBlock(selected, cells);
 	const address = clipboard.trim();
 	const { text, start, end } = trimmed(selected);
 	const words = text.slice(start, end);
-	if (!WEB.test(address) || words === "" || words.includes("\n") || WEB.test(words) || isInCode(selected))
-		return undefined;
+	if (!WEB.test(address) || words === "" || words.includes("\n") || WEB.test(words)) return undefined;
 	const link = `[${words}](${/[()]/.test(address) ? `<${address}>` : address})`;
 	return { start, end, text: link, select: [start + link.length, start + link.length] };
 }
 
-const isInCode = ({ text, start }: Selected) => (text.slice(0, start).match(FENCES)?.length ?? 0) % 2 === 1;
+/** Puts `block` in with an empty line on both sides, so that it doesn't run into what is there. */
+export function asBlock(
+	{ text, start, end }: Selected,
+	block: string,
+	select: Edit["select"] = [block.length, block.length],
+): Edit {
+	const [before, after] = [text.slice(0, start), text.slice(end)];
+	const above = before === "" || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+	const below = after === "" || after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+	const from = start + above.length;
+	return { start, end, text: above + block + below, select: [from + select[0], from + select[1]] };
+}
+
+const isInRow = ({ text, start }: Selected) => /^[ \t]*\|/.test(text.slice(text.lastIndexOf("\n", start - 1) + 1));
+
+/** Puts `lead` before each selected line in place of its own, or takes it off when all have it. */
+export function led({ text, start, end }: Selected, lead: string): Edit {
+	const from = text.lastIndexOf("\n", start - 1) + 1;
+	const next = text.indexOf("\n", end);
+	const to = next === -1 ? text.length : next;
+	const parts = text
+		.slice(from, to)
+		.split("\n")
+		.map((line) => {
+			const [, space = "", old = ""] = line.match(LED)!;
+			return { space, old, words: line.slice(space.length + old.length) };
+		});
+	const isOn = parts.every(({ old }) => old === lead);
+	const written = parts.map(({ space, words }) => space + (isOn ? "" : lead) + words).join("\n");
+	return { start: from, end: to, text: written, select: [from, from + written.length] };
+}
+
+export const isInCode = ({ text, start }: Selected) => (text.slice(0, start).match(FENCES)?.length ?? 0) % 2 === 1;
 
 function trimmed({ text, start, end }: Selected): Selected {
 	const words = text.slice(start, end);

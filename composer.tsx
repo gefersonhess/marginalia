@@ -4,14 +4,17 @@ import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 import { useMakeIn } from "@earendil-works/pi-roam/v1/web";
 import { useId, useState } from "react";
 import { type Comment, DocumentKind } from "./contract.ts";
+import { Said } from "./doc-link.tsx";
+import { type FieldView, FieldViews } from "./field-views.tsx";
 import { useFieldInView } from "./focus.ts";
-import { LinkField } from "./link-field.tsx";
+import { FIRST_DIAGRAM } from "./insertions.tsx";
 import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
+import { type Field, MarkdownField } from "./markdown-field.tsx";
 import { usePage } from "./page.ts";
+import { asBlock } from "./typing.ts";
 
 const FENCE = /```mermaid\s*\n([\s\S]*?)(?:```|$)/;
-const FIRST_DIAGRAM = '\n```mermaid\nflowchart LR\n  A["First step"] --> B["Next step"]\n```\n';
 const NAME_MAX = 80;
 const DOCUMENT_NAME_MAX = 200;
 
@@ -23,8 +26,9 @@ export function Composer({ heading, action, thread, after }: Props) {
 	const { t, view, comment, consult, workspace } = page;
 	const makeIn = useMakeIn();
 	const id = useId();
-	const field = useFieldInView();
+	const field = useFieldInView<Field>();
 	const [body, setBody] = useState("");
+	const [fieldView, setFieldView] = useState<FieldView>("write");
 	const [hasCanvas, setHasCanvas] = useState(false);
 	const [newName, setNewName] = useState<string | null>(null);
 	const [asksAgent, setAsksAgent] = useState(after?.author.kind === "agent");
@@ -32,6 +36,8 @@ export function Composer({ heading, action, thread, after }: Props) {
 	const isUnnamed = newName?.trim() === "";
 	const isEmpty = isUnnamed || (body.trim() === "" && !hasCanvas && newName === null);
 
+	const addDiagram = () =>
+		setBody(body + asBlock({ text: body, start: body.length, end: body.length }, FIRST_DIAGRAM).text);
 	const send = () => {
 		const { starting, writing, version } = view;
 		if (isEmpty || comment === undefined) return;
@@ -68,18 +74,19 @@ export function Composer({ heading, action, thread, after }: Props) {
 
 	return (
 		<div className={styles.composer}>
-			<label className={styles.strong} htmlFor={id}>
-				{heading}
-			</label>
-			<LinkField
-				field={field}
-				id={id}
-				onChange={setBody}
-				onKeyDown={(event) => event.key === "Enter" && (event.metaKey || event.ctrlKey) && send()}
-				rows={3}
-				value={body}
-			/>
-			{diagram && <Diagram source={diagram} />}
+			<div className={styles.composerTop}>
+				<strong className={styles.strong}>{heading}</strong>
+				<FieldViews onChange={setFieldView} value={fieldView} />
+			</div>
+			<div hidden={fieldView === "read"}>
+				<MarkdownField label={heading} onChange={setBody} onSend={send} ref={field} value={body} />
+			</div>
+			{fieldView === "write" && diagram && <Diagram source={diagram} />}
+			{fieldView !== "write" && (
+				<section aria-label={t("preview")} className={styles.commentPreview}>
+					{body.trim() === "" ? <p className={styles.hint}>{t("nothingYet")}</p> : <Said text={body} />}
+				</section>
+			)}
 			{hasCanvas && (
 				<p className={styles.hint}>
 					{t("canvasComing")}{" "}
@@ -126,7 +133,7 @@ export function Composer({ heading, action, thread, after }: Props) {
 				<Button hierarchy="tertiary" onClick={() => page.set({ starting: null, writing: null })}>
 					{t("cancel")}
 				</Button>
-				<button className={styles.link} onClick={() => setBody(body + FIRST_DIAGRAM)} type="button">
+				<button className={styles.link} onClick={addDiagram} type="button">
 					{t("addDiagram")}
 				</button>
 				{page.mayMake && newName === null && (

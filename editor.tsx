@@ -1,9 +1,11 @@
+import type { EditorView } from "@codemirror/view";
 import { Button } from "@earendil-works/elanor-react";
-import { ErrorLine, useAction } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, useAction, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Version } from "./contract.ts";
-import { LinkField } from "./link-field.tsx";
+import { type FieldView, FieldViews } from "./field-views.tsx";
 import styles from "./marginalia.module.css";
+import { MarkdownField } from "./markdown-field.tsx";
 import { caretIn, merge, type Piece } from "./merge.ts";
 import { usePage, type Write } from "./page.ts";
 import { Prose } from "./prose.tsx";
@@ -25,7 +27,9 @@ export function Editor({ write }: { readonly write: Write }) {
 	const [clash, setClash] = useState<Clash | undefined>(undefined);
 	const [takenIn, setTakenIn] = useState<Version | undefined>(undefined);
 	const [step, setStep] = useState<"writing" | "publishing" | "discarding">("writing");
-	const field = useRef<HTMLTextAreaElement>(null);
+	const field = useRef<EditorView>(null);
+	const isNarrow = useNarrowViewport();
+	const [fieldView, setFieldView] = useState<FieldView>(isNarrow ? "write" : "both");
 	const typed = useRef<string | undefined>(undefined);
 	const caret = useRef<number | undefined>(undefined);
 	const { error, overlap } = useAction(write);
@@ -74,8 +78,7 @@ export function Editor({ write }: { readonly write: Write }) {
 			setClash({ pieces, next });
 			return;
 		}
-		if (field.current !== null && document.activeElement === field.current)
-			caret.current = caretIn(pieces, field.current.selectionStart);
+		if (field.current?.hasFocus) caret.current = caretIn(pieces, field.current.state.selection.main.head);
 		setClash(undefined);
 		setBase(next);
 		change(pieces.map(({ text }) => text).join(""));
@@ -100,7 +103,7 @@ export function Editor({ write }: { readonly write: Write }) {
 	}, [base, clash, latest, doc, write, overlap]);
 	useLayoutEffect(() => {
 		if (caret.current === undefined) return;
-		field.current?.setSelectionRange(caret.current, caret.current);
+		field.current?.dispatch({ selection: { anchor: caret.current } });
 		caret.current = undefined;
 	});
 
@@ -163,9 +166,12 @@ export function Editor({ write }: { readonly write: Write }) {
 					{t("takenIn", takenIn.author.kind === "agent" ? t("agent") : takenIn.author.name, takenIn.version)}
 				</output>
 			)}
-			<div className={styles.panes}>
-				<LinkField aria-label={t("markdown")} autoFocus field={field} monospace onChange={change} value={source} />
-				<article aria-label={t("preview")} className={styles.text}>
+			<FieldViews onChange={setFieldView} value={fieldView} />
+			<div className={styles.panes} data-view={fieldView}>
+				<div className={styles.page} hidden={fieldView === "read"}>
+					<MarkdownField autoFocus label={t("markdown")} onChange={change} value={source} view={field} />
+				</div>
+				<article aria-label={t("preview")} className={styles.text} hidden={fieldView === "write"}>
 					{text.blocks.map((block) => (
 						<Prose block={block} key={block.start} />
 					))}

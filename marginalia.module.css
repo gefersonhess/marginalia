@@ -282,6 +282,7 @@
 	display: block;
 	overflow-x: auto;
 	border-collapse: collapse;
+	overflow-wrap: normal;
 	font: var(--semantic-typography-ui-primary);
 }
 
@@ -289,8 +290,11 @@
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-medium)
 		var(--semantic-dimension-space-padding-x-small) 0;
 	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
-	text-align: start;
 	vertical-align: top;
+}
+
+.prose :is(th, td):not([align]) {
+	text-align: start;
 }
 
 .prose hr {
@@ -780,6 +784,15 @@
 	align-items: start;
 }
 
+.panes:not([data-view="both"]) {
+	grid-template-columns: minmax(0, 44rem);
+	justify-content: center;
+}
+
+.panes > [hidden] {
+	display: none;
+}
+
 .note {
 	flex: 1 1 12rem;
 }
@@ -917,46 +930,164 @@
 	min-block-size: 1px;
 }
 
-.linkField {
+.markdownField {
 	position: relative;
 	display: grid;
 	gap: var(--semantic-dimension-space-gap-xx-small);
 	justify-items: start;
 }
 
-.linkField > textarea {
+.fieldHost {
+	--field-height: 6.5rem;
+	--field-padding: 0.5rem 0;
+	--field-font-size: var(--semantic-typography-code-primary-font-size);
+
+	box-sizing: border-box;
 	inline-size: 100%;
+	min-inline-size: 0;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
 }
 
-.panes > .linkField > textarea {
-	min-block-size: 60vb;
-	field-sizing: content;
+.fieldHost:focus-within {
+	border-color: var(--semantic-color-border-information);
 }
 
-.documents {
+.page .fieldHost {
+	--field-height: 60vb;
+	--field-padding: 0.5rem 0 4rem;
+	--field-font-size: 0.9375rem;
+
+	border-color: transparent;
+	padding: 0;
+}
+
+/* A phone zooms in on a field with smaller text. */
+@media (pointer: coarse) {
+	.fieldHost,
+	.page .fieldHost {
+		--field-font-size: 1rem;
+	}
+}
+
+.composerTop {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.commentPreview {
+	padding: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	overflow-wrap: anywhere;
+}
+
+/* The space before it gives way, so that it never leaves the field. */
+.floating {
 	position: absolute;
+	inset-inline: 0;
 	z-index: var(--semantic-number-layer-floating);
-	inline-size: min(22rem, 100%);
+	display: flex;
+	pointer-events: none;
+}
+
+.floating > span {
+	flex: 0 1 auto;
+}
+
+.floating > div {
+	flex: none;
+	box-sizing: border-box;
+	inline-size: 17rem;
+	max-inline-size: 100%;
+	max-block-size: 19rem;
+	overflow-y: auto;
+	margin-block: var(--semantic-dimension-space-gap-xx-small);
 	padding: var(--semantic-dimension-space-padding-x-small);
 	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 	border-radius: var(--semantic-dimension-radius-small);
 	background: var(--semantic-color-background-surface);
 	box-shadow: var(--semantic-shadow-popup);
+	pointer-events: auto;
 }
 
-.documents [role="option"] {
-	display: grid;
+.floating:is([data-kind="table"], [data-kind="words"]) > div {
+	inline-size: auto;
+}
+
+.floating[data-above="true"] {
+	transform: translateY(-100%);
+}
+
+.floating > div:empty {
+	display: none;
+}
+
+.floating [role="option"] {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	min-block-size: var(--semantic-dimension-size-large);
 	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
 	border-radius: var(--semantic-dimension-radius-small);
 	cursor: pointer;
 	font: var(--semantic-typography-ui-primary);
 }
 
-.documents [aria-selected="true"] {
+.floating[data-kind="documents"] [role="option"] {
+	display: grid;
+}
+
+.floating [role="option"]:is(:hover, [aria-selected="true"]),
+.tools button:is(:hover, [aria-pressed="true"]) {
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
-.documents small {
+.floating :is(small, code) {
 	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-ui-tertiary);
+	font-size: var(--semantic-typography-ui-tertiary-font-size);
+}
+
+.tools {
+	display: flex;
+	align-items: center;
+	overflow-x: auto;
+}
+
+.tools button {
+	display: grid;
+	flex: none;
+	place-items: center;
+	grid-auto-flow: column;
+	min-inline-size: 2.25rem;
+	min-block-size: 2.25rem;
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	font: var(--semantic-typography-ui-secondary);
+	white-space: pre;
+}
+
+.tools hr {
+	flex: none;
+	inline-size: 1px;
+	block-size: 1.25rem;
+	margin: 0 var(--semantic-dimension-space-gap-xx-small);
+	border: 0;
+	background: var(--semantic-color-border-secondary);
+}
+
+@media (pointer: coarse) {
+	.tools button {
+		min-inline-size: 2.75rem;
+		min-block-size: 2.75rem;
+	}
 }

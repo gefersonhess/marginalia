@@ -20,6 +20,9 @@
   gives. **Linked from** lists what links to a document, with the words around each link.
 - Help with typing Markdown, in a draft and in comments. Enter goes on with a list, Tab puts an item inside the one above,
   Ctrl/Cmd+B, I and K make bold, italic and links, and a web address pasted over words makes a link of them.
+- An editor for Markdown in drafts and comments: the text takes shape as it is typed, `/` on an empty line inserts tables,
+  lists, diagrams and more, and selected words and tables have a toolbar. Tab goes from cell to cell, and cells pasted from a
+  spreadsheet become a table. **Write**, **Both** and **Read** show the Markdown, how it reads, or the two together.
 - **New document** in a comment's box starts a document from a thread, with links both ways.
 - The agent's `backlinks` tool lists the links to a document.
 - Copy thread ID, on an open thread and an open side thread.
@@ -38,6 +41,8 @@
 
 ### Fixed
 
+- A wide table in a document scrolls on a narrow page. It used to break its words.
+- A column aligned to the right or the center shows that way in a document.
 - Resolving a thread that someone just resolved no longer clears its summary.
 
 ## [0.2.0]

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { type Edit, pasted, pressed, type Selected } from "../typing.ts";
+import { asBlock, type Edit, led, pasted, pressed, type Selected } from "../typing.ts";
 
 /** `|` is the caret, or each end of the selection. */
 function selected(shown: string): Selected {
@@ -148,5 +148,55 @@ describe("pasting a web address", () => {
 		assert.equal(paste("|https://old.example.com|", "https://example.com"), undefined);
 		assert.equal(paste("|a\nb|", "https://example.com"), undefined);
 		assert.equal(paste("```\n|a|\n```", "https://example.com"), undefined);
+	});
+});
+
+describe("pasting cells from a spreadsheet", () => {
+	const CELLS = "Job\tRuns\r\nMail\t20\r\nPay\t1,5\r\n";
+	const TABLE = "| Job  | Runs |\n| ---- | ---: |\n| Mail |   20 |\n| Pay  |  1,5 |";
+
+	it("makes a table, with numbers on the right", () => {
+		assert.equal(paste("|", CELLS), `${TABLE}|`);
+	});
+
+	it("puts an empty line around it", () => {
+		assert.equal(paste("above|\nbelow", CELLS), `above\n\n${TABLE}|\n\nbelow`);
+	});
+
+	it("keeps a pipe inside its cell", () => {
+		assert.equal(paste("|", "a|b\tc\nd\te"), "| a\\|b | c   |\n| ---- | --- |\n| d    | e   |".concat("|"));
+	});
+
+	it("only pastes the words in code, in a table, and when they are no cells", () => {
+		assert.equal(paste("```\n|\n```", CELLS), undefined);
+		assert.equal(pasted({ text: "| a |", start: 3, end: 3 }, CELLS), undefined);
+		assert.equal(paste("|", "one\ttwo"), undefined);
+		assert.equal(paste("|", "\tif x:\n\t\treturn"), undefined);
+		assert.equal(paste("|", "\ta\n\tb"), undefined);
+	});
+});
+
+describe("a block", () => {
+	it("goes in with one empty line on each side", () => {
+		const put = (shown: string) => result(selected(shown), asBlock(selected(shown), "---"));
+		assert.equal(put("|"), "---|");
+		assert.equal(put("a|b"), "a\n\n---|\n\nb");
+		assert.equal(put("a\n|\nb"), "a\n\n---|\n\nb");
+		assert.equal(put("a\n\n|\n\nb"), "a\n\n---|\n\nb");
+	});
+});
+
+describe("the start of selected lines", () => {
+	const lead = (shown: string, mark: string) => result(selected(shown), led(selected(shown), mark));
+
+	it("changes on all of them, and comes off when all have it", () => {
+		assert.equal(lead("|one\ntwo|", "- "), "|- one\n- two|");
+		assert.equal(lead("|- one\n- two|", "- "), "|one\ntwo|");
+		assert.equal(lead("|- one\ntwo|", "- "), "|- one\n- two|");
+	});
+
+	it("takes the place of another one", () => {
+		assert.equal(lead("- a |word|", "## "), "|## a word|");
+		assert.equal(lead("  - [ ] |a|", "- "), "|  - a|");
 	});
 });
