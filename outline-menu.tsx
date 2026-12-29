@@ -1,6 +1,6 @@
 import { IconButton, Popover } from "@earendil-works/elanor-react";
 import { ArrowDownwardIcon, ArrowUpwardIcon, MenuBookIcon } from "@earendil-works/pi-roam/v1/web";
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import styles from "./marginalia.module.css";
 import { type Heading, neighbour } from "./outline.ts";
 import { usePage } from "./page.ts";
@@ -20,23 +20,26 @@ export function OutlineMenu({ headings, onGo, onMove }: Props) {
 	const [isOpen, setIsOpen] = useState(false);
 	const popup = useRef<HTMLDivElement>(null);
 	const chosen = useRef<Heading | undefined>(undefined);
-	const moved = useRef<{ readonly at: number; readonly by: By } | undefined>(undefined);
-	useEffect(() => {
-		const index = headings.findIndex(({ at }) => at === moved.current?.at);
-		if (moved.current === undefined || index === -1) return;
-		const by = neighbour(headings, index, moved.current.by) === undefined ? -moved.current.by : moved.current.by;
+	const [moved, setMoved] = useState<{ readonly at: number; readonly by: By } | undefined>(undefined);
+	// Before the paint: the popover takes the focus back from a button that goes away or is disabled.
+	useLayoutEffect(() => {
+		const index = headings.findIndex(({ at }) => at === moved?.at);
+		if (moved === undefined || index === -1) return;
+		const by = neighbour(headings, index, moved.by) === undefined ? -moved.by : moved.by;
 		popup.current?.querySelector<HTMLElement>(`[data-move="${index}:${by}"]`)?.focus();
-		moved.current = undefined;
-	}, [headings]);
+	}, [headings, moved]);
 	if (headings.length === 0) return null;
 	const top = Math.min(...headings.map(({ level }) => level));
 	const move = (index: number, by: By) => {
 		const at = onMove?.(index, by);
-		if (at !== undefined) moved.current = { at, by };
+		if (at !== undefined) setMoved({ at, by });
 	};
 	return (
 		<Popover.Root
-			onOpenChange={setIsOpen}
+			onOpenChange={(open) => {
+				setIsOpen(open);
+				setMoved(undefined);
+			}}
 			onOpenChangeComplete={(open) => {
 				if (!open && chosen.current !== undefined) onGo(chosen.current);
 				chosen.current = undefined;
@@ -52,7 +55,8 @@ export function OutlineMenu({ headings, onGo, onMove }: Props) {
 						{headings.map((heading, index) => (
 							<div
 								className={styles.heading}
-								key={heading.start}
+								// biome-ignore lint/suspicious/noArrayIndexKey: a moved section must not take the pressed button away
+								key={index}
 								style={{ "--depth": heading.level - top } as CSSProperties}
 							>
 								<button
