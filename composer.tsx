@@ -76,7 +76,7 @@ export function Composer({ heading, action, thread, after }: Props) {
 		<div className={styles.composer}>
 			<div className={styles.composerTop}>
 				<strong className={styles.strong}>{heading}</strong>
-				<FieldViews onChange={setFieldView} value={fieldView} />
+				<FieldViews place="comment" onChange={setFieldView} value={fieldView} />
 			</div>
 			<div hidden={fieldView === "read"}>
 				<MarkdownField label={heading} onChange={setBody} onSend={send} ref={field} value={body} />

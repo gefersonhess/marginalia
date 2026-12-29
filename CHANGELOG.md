@@ -23,6 +23,9 @@
 - An editor for Markdown in drafts and comments: the text takes shape as it is typed, `/` on an empty line inserts tables,
   lists, diagrams and more, and selected words and tables have a toolbar. Tab goes from cell to cell, and cells pasted from a
   spreadsheet become a table. **Write**, **Both** and **Read** show the Markdown, how it reads, or the two together.
+- Find and replace in a draft, with Ctrl/Cmd+F.
+- **Outline** lists a document's headings and leads to one. In a draft it also moves a section up or down.
+- A list of the editor's keyboard shortcuts.
 - **New document** in a comment's box starts a document from a thread, with links both ways.
 - The agent's `backlinks` tool lists the links to a document.
 - Copy thread ID, on an open thread and an open side thread.

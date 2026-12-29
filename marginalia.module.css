@@ -122,7 +122,7 @@
 	gap: var(--semantic-dimension-space-gap-xx-small);
 	overflow-y: auto;
 	inline-size: min(26rem, 90vi);
-	max-block-size: 70vb;
+	max-block-size: min(70vb, var(--available-height));
 }
 
 .versions button {
@@ -204,6 +204,7 @@
 }
 
 .prose {
+	scroll-margin-block: 7rem;
 	overflow-wrap: anywhere;
 	padding-block: var(--semantic-dimension-space-padding-x-small);
 	font: var(--semantic-typography-prose-primary);
@@ -928,6 +929,71 @@
 
 .unlinked {
 	min-block-size: 1px;
+}
+
+.fieldViews {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+@media not (any-pointer: fine) {
+	.shortcuts {
+		display: none;
+	}
+}
+
+.keys {
+	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.keys > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+}
+
+.keys dd {
+	flex: none;
+	margin: 0;
+}
+
+.heading {
+	display: flex;
+	align-items: center;
+	padding-inline-start: calc(var(--depth) * 1rem);
+}
+
+.heading > button:first-child {
+	flex: 1;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.find {
+	display: grid;
+	flex: 1 0 100%;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.find > div {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.find input {
+	flex: 0 1 18rem;
+	min-inline-size: 0;
+}
+
+.find output {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	white-space: nowrap;
 }
 
 .markdownField {

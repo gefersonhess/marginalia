@@ -39,19 +39,21 @@ type Props = {
 	readonly onChange: (value: string) => void;
 	/** What Ctrl or Cmd with Enter does. */
 	readonly onSend?: () => void;
+	/** What Ctrl or Cmd with F does. The browser's own search misses the lines that aren't in sight. */
+	readonly onFind?: (view: EditorView) => void;
 	readonly autoFocus?: boolean;
 	readonly ref?: Ref<Field>;
 	readonly view?: RefObject<EditorView | null>;
 };
 
 /** A field for Markdown, which stays in sight and takes shape as it is typed. */
-export function MarkdownField({ label, value, onChange, onSend, autoFocus = false, ref, view: outer }: Props) {
+export function MarkdownField({ label, value, onChange, onSend, onFind, autoFocus = false, ref, view: outer }: Props) {
 	const { t } = usePage();
 	const box = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
 	const [view, setView] = useState<EditorView | null>(null);
 	const [shown, setShown] = useState<Shown | undefined>(undefined);
-	const latest = useRef({ value, onChange, onSend });
+	const latest = useRef({ value, onChange, onSend, onFind });
 	useImperativeHandle<Field | null, Field | null>(
 		ref,
 		() =>
@@ -63,7 +65,7 @@ export function MarkdownField({ label, value, onChange, onSend, autoFocus = fals
 	);
 	useImperativeHandle<EditorView | null, EditorView | null>(outer, () => view, [view]);
 	useLayoutEffect(() => {
-		latest.current = { value, onChange, onSend };
+		latest.current = { value, onChange, onSend, onFind };
 	});
 	useLayoutEffect(() => {
 		const made = new EditorView({
@@ -85,6 +87,15 @@ export function MarkdownField({ label, value, onChange, onSend, autoFocus = fals
 							})),
 						),
 					),
+					keymap.of([
+						{
+							key: "Mod-f",
+							run: (view) => {
+								latest.current.onFind?.(view);
+								return latest.current.onFind !== undefined;
+							},
+						},
+					]),
 					WRITING,
 					EditorView.updateListener.of((update) => {
 						// At once, as in a field of the browser's: Ctrl+Enter right after a letter must send that letter too.

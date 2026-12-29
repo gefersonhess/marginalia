@@ -194,6 +194,105 @@ describe("a Markdown field", () => {
 	});
 });
 
+const input = (page: ComponentPage, name: string) => page.screen.findByRole<HTMLInputElement>("textbox", { name });
+const command = (page: ComponentPage, key: string) => page.user.keyboard(`{Control>}${key}{/Control}`);
+
+describe("find and replace in a draft", () => {
+	it("goes from match to match, and replaces one or all", async () => {
+		const page = await opened();
+		const field = await inDraft(page);
+		await field.write("A job.\n\nA Job, a job.");
+		await field.select("job");
+		await command(page, "f");
+		const find = await input(page, "Find");
+		await waitFor(() => assert.equal(document.activeElement, find));
+		assert.equal(find.value, "job", "it starts with the selected words");
+		await page.screen.findByText("1 of 3");
+		await page.user.keyboard("{Enter}");
+		await page.screen.findByText("2 of 3");
+		await press(page, "Previous match");
+		await page.screen.findByText("1 of 3");
+		await press(page, "Match case");
+		await page.screen.findByText("1 of 2");
+		await page.user.type(await input(page, "Replace with"), "task");
+		await press(page, "Replace");
+		await says(field, "A task.\n\nA Job, a job.");
+		await press(page, "Match case");
+		await press(page, "Replace all");
+		await says(field, "A task.\n\nA task, a task.");
+		await page.screen.findByText("0 found");
+	});
+
+	it("closes with Escape, and typing goes on at the match", async () => {
+		const page = await opened();
+		const field = await inDraft(page);
+		await field.write("One two three");
+		await command(page, "f");
+		await page.user.type(await input(page, "Find"), "two");
+		await page.screen.findByText("1 of 1");
+		await page.user.keyboard("{Escape}");
+		await waitFor(() => assert.ok(field.isFocused()));
+		assert.equal(page.screen.queryByRole("textbox", { name: "Find" }), null);
+		await page.user.keyboard("2");
+		await says(field, "One 2 three");
+	});
+
+	it("finds words far out of sight, and brings them into view", async () => {
+		const page = await opened();
+		const field = await inDraft(page);
+		const lines = Array.from({ length: 400 }, (_, i) => `Line ${i}.`).join("\n\n");
+		field.paste(`${lines}\n\nThe needle.\n\n${lines}`);
+		await command(page, "f");
+		await page.user.type(await input(page, "Find"), "needle");
+		await page.screen.findByText("1 of 1");
+		await waitFor(() => {
+			const match = field.host.shadowRoot!.querySelector(".cm-searchMatch-selected")!.getBoundingClientRect();
+			const bar = document.querySelector("search")!.getBoundingClientRect();
+			assert.ok(match.top > bar.bottom && match.bottom < innerHeight, `the match is at ${match.top}`);
+		});
+	});
+});
+
+describe("the outline", () => {
+	const LONG = Array.from({ length: 30 }, (_, i) => `Words ${i}.`).join("\n\n");
+	const SECTIONS = `Jobs retry.\n\n# First\n\n${LONG}\n\n# Second\n\nEnd.\n\n${LONG}`;
+
+	it("leads to a heading while reading", async () => {
+		const page = await opened(WIDE, SECTIONS);
+		await press(page, "Outline");
+		await press(page, "Second");
+		const heading = page.screen.getByRole("heading", { name: "Second" });
+		await waitFor(() => {
+			const { top } = heading.getBoundingClientRect();
+			assert.ok(top > 0 && top < innerHeight / 2, `the heading is at ${top}`);
+		});
+		assert.equal(page.screen.queryByRole("button", { name: "Move Second up" }), null);
+	});
+
+	it("puts the caret at a heading in a draft, and moves a section", async () => {
+		const page = await opened(WIDE, "Jobs retry.\n\n# First\n\nOne.\n\n# Second\n\nTwo.");
+		const field = await inDraft(page);
+		await press(page, "Outline");
+		await press(page, "Move Second up");
+		await says(field, "Jobs retry.\n\n# Second\n\nTwo.\n\n# First\n\nOne.");
+		await waitFor(() => assert.equal(document.activeElement?.getAttribute("aria-label"), "Move Second down"));
+		await press(page, "First");
+		await waitFor(() => assert.ok(field.isFocused()));
+		assert.equal(field.caret(), field.text().indexOf("# First"));
+	});
+});
+
+describe("the list of shortcuts", () => {
+	it("shows the ones that work in a draft", async () => {
+		const page = await opened();
+		await inDraft(page);
+		await press(page, "Keyboard shortcuts");
+		const list = within(await page.screen.findByRole("dialog", { name: "Keyboard shortcuts" }));
+		assert.ok(list.getByText("Find and replace"));
+		assert.equal(list.queryByText("Send the comment"), null);
+	});
+});
+
 describe("a table in a document", () => {
 	it("keeps its words whole on a phone, and its columns aligned", async () => {
 		const cells = ["Configuration", "Responsibility", "Infrastructure", "Troubleshooting"];

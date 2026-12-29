@@ -66,6 +66,8 @@ The last two are close to a terminal on your machine. Admins have all three.
   Markdown, how it reads, or the two together. `/` on an empty line inserts a table, a list or a diagram. Selected words and
   tables get a toolbar, Tab goes from cell to cell, and cells pasted from a spreadsheet become a table. Enter goes on with a
   list, Ctrl/Cmd+B, I and K format words, and pasting a web address over words links them.
+- **Find, replace and an outline.** Ctrl/Cmd+F finds and replaces words in a draft. **Outline** lists the headings, to go to one,
+  or in a draft to move a whole section. **Keyboard shortcuts** lists the editor's keys.
 - **Links.** Type `[[` in a text or a comment to link another document, or paste what **Copy link** gives on a document or a
   thread. **Linked from**, at the end of a document, lists what links to it with the words around each link, from
   documents you may open.

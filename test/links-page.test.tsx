@@ -119,7 +119,12 @@ describe("Linked from", () => {
 		await waitFor(() =>
 			assert.match(list.textContent, /Alerts.*Built on the queue, mostly\..*Only the queue\?.*in a comment/),
 		);
-		await page.user.click(within(list).getAllByRole("link", { name: "the queue" })[1]!);
+		const links = await waitFor(() => {
+			const shown = within(list).getAllByRole("link", { name: "the queue" });
+			assert.equal(shown.length, 2);
+			return shown;
+		});
+		await page.user.click(links[1]!);
 		await page.screen.findByRole("region", { name: "“mostly”" });
 		await movedTo(page, alerts);
 	});

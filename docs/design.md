@@ -133,6 +133,16 @@ Markdown, how it reads, and the two together. A draft opens with both, and on a 
 Tab leaves the field, as it does on the rest of the page, when there is no item to go inside and no table. Shift+Enter is always
 only a new line. Inside a code block, Enter, Tab and paste do what they always do. Undo takes back every one of these.
 
+**Find and replace** opens with Ctrl/Cmd+F in a draft, or from the bar above it. It starts with the selected words. Enter and
+Shift+Enter go to the next and the previous match, and Escape goes back to the text. The browser's own search isn't enough:
+a long draft only has the lines near what is in sight on the page. In a comment, and in **Read**, the browser's search opens.
+
+**Outline** lists the document's headings and leads to one, while reading and in a draft. In a draft it also moves a section up or
+down, with all that is under it, past the next section of the same level. A section stays inside the one around it.
+
+**Keyboard shortcuts**, beside **Write**, **Both** and **Read**, lists the keys, also those of the editor that nothing else tells:
+moving, copying and deleting a line. It is hidden on a device with only a touch screen.
+
 The editor is CodeMirror, which Marginalia brings along. Pi Roam's own `TextEditor` is made for texts that several people type in
 at once, and can't be extended. It sits in a shadow root, because the page's rules for styles refuse CodeMirror's elsewhere.
 
