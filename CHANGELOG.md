@@ -18,6 +18,8 @@
   over before it goes to the pending fixes.
 - Links between documents, and to one thread of a document. Type `[[` in a text or a comment, or paste what **Copy link**
   gives. **Linked from** lists what links to a document, with the words around each link.
+- Help with typing Markdown, in a draft and in comments. Enter goes on with a list, Tab puts an item inside the one above,
+  Ctrl/Cmd+B, I and K make bold, italic and links, and a web address pasted over words makes a link of them.
 - **New document** in a comment's box starts a document from a thread, with links both ways.
 - The agent's `backlinks` tool lists the links to a document.
 - Copy thread ID, on an open thread and an open side thread.

@@ -1,12 +1,24 @@
 import { TextArea } from "@earendil-works/elanor-react";
 import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
 import { useAction, useSelection, useTargetNames } from "@earendil-works/pi-roam/v1/web";
-import { type ComponentProps, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+	type ClipboardEvent,
+	type ComponentProps,
+	type KeyboardEvent as ReactKeyboardEvent,
+	type RefObject,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { AllDocuments } from "./contract.ts";
 import { linkTo } from "./links.ts";
 import styles from "./marginalia.module.css";
 import { usePage } from "./page.ts";
+import { type Edit, pasted, pressed, type Selected } from "./typing.ts";
 
+const isApple = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const SHOWN = 8;
 /** What is typed after `[[`, up to the caret. */
 const ASKED = /\[\[([^[\]\n]*)$/;
@@ -19,8 +31,8 @@ type Props = Omit<ComponentProps<typeof TextArea>, "ref" | "value" | "onChange" 
 	readonly onChange: (value: string) => void;
 };
 
-/** A field for Markdown where `[[` finds a document to link to. */
-export function LinkField({ field, value, onChange, ...props }: Props) {
+/** A field for Markdown that helps to type it: lists, marks and links (`typing.ts`), and `[[` to find a document. */
+export function LinkField({ field, value, onChange, onKeyDown, ...props }: Props) {
 	const { t } = usePage();
 	const [asked, setAsked] = useState<Asked | undefined>(undefined);
 	const caret = useRef<number | undefined>(undefined);
@@ -40,6 +52,19 @@ export function LinkField({ field, value, onChange, ...props }: Props) {
 		const { selectionStart, selectionEnd } = field.current!;
 		write(selectionStart, selectionEnd, "[[");
 	};
+	const press = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+		onKeyDown?.(event);
+		const { key, metaKey, ctrlKey, altKey, shiftKey: shift } = event;
+		if (event.defaultPrevented || event.nativeEvent.isComposing || altKey) return;
+		const isCommand = isApple ? metaKey : ctrlKey;
+		if (!isCommand && (metaKey || ctrlKey)) return;
+		if (edited(event.currentTarget, (selected) => pressed(selected, { key, isCommand, shift })))
+			event.preventDefault();
+	};
+	const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+		const clipboard = event.clipboardData.getData("text/plain");
+		if (edited(event.currentTarget, (selected) => pasted(selected, clipboard))) event.preventDefault();
+	};
 	const choose = (link: string) => {
 		const end = field.current!.selectionStart;
 		write(asked!.start, value.startsWith("]]", end) ? end + 2 : end, link);
@@ -49,6 +74,8 @@ export function LinkField({ field, value, onChange, ...props }: Props) {
 			<TextArea
 				{...props}
 				onBlur={() => setAsked(undefined)}
+				onKeyDown={press}
+				onPaste={paste}
 				onSelect={look}
 				onValueChange={onChange}
 				ref={field}
@@ -62,6 +89,18 @@ export function LinkField({ field, value, onChange, ...props }: Props) {
 			</button>
 		</div>
 	);
+}
+
+/** `execCommand` is the only way to change a field that the browser's own undo can take back. */
+function edited(field: HTMLTextAreaElement, change: (selected: Selected) => Edit | undefined): boolean {
+	const { value: text, selectionStart: start, selectionEnd: end } = field;
+	const edit = change({ text, start, end });
+	if (edit === undefined) return false;
+	field.setSelectionRange(edit.start, edit.end);
+	if (edit.text === "") document.execCommand("delete");
+	else document.execCommand("insertText", false, edit.text);
+	field.setSelectionRange(...edit.select);
+	return true;
 }
 
 type DocumentsProps = {
