@@ -18,6 +18,8 @@ const TAGS = new Set(
 	),
 );
 
+const ROWS = new Set(["table", "thead", "tbody", "tr"]);
+
 type Props = { readonly block: Block; readonly marks?: readonly Mark[]; readonly onMark?: (id: string) => void };
 
 /** One block of a document, with the words its threads are on marked. */
@@ -47,6 +49,8 @@ function drawn(node: ElementContent, from: number, key: string, draw: DrawText):
 	const children = node.children.map((child, i) => {
 		const start = at;
 		at += textOf(child).length;
+		// React refuses the line breaks between the rows and cells of a table.
+		if (child.type === "text" && ROWS.has(node.tagName)) return null;
 		return drawn(child, start, `${key}.${i}`, draw);
 	});
 	if (!TAGS.has(node.tagName)) return children;

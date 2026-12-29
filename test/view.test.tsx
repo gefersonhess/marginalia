@@ -10,6 +10,7 @@ import {
 import { waitFor, within } from "@testing-library/dom";
 import { type DocumentId, DocumentKind, DocumentView } from "../contract.ts";
 import { documentText } from "../text.ts";
+import { markdownField } from "./markdown-field.ts";
 
 const TEXT = `# Queue
 
@@ -77,7 +78,11 @@ const says = (words: string) => waitFor(() => assert.ok(openThread()?.textConten
 const write = async (page: ComponentPage, label: RegExp | string, text: string) =>
 	page.user.type(await page.screen.findByLabelText(label), text);
 
-const field = (page: ComponentPage) => page.screen.findByLabelText<HTMLTextAreaElement>("Document in Markdown");
+const say = async (page: ComponentPage, label: RegExp | string, text: string) => {
+	await page.user.click((await markdownField(page, label)).host);
+	await page.user.keyboard(text);
+};
+const field = (page: ComponentPage) => markdownField(page, "Document in Markdown");
 
 /** As a paste over all of it would. */
 async function replaceIn(area: HTMLTextAreaElement, text: string) {
@@ -90,7 +95,7 @@ async function replaceIn(area: HTMLTextAreaElement, text: string) {
 /** Writes `markdown` as the reader's draft, and waits until it is kept. */
 async function editTo(page: ComponentPage, markdown: string) {
 	await press(page, "Edit text");
-	await replaceIn(await field(page), markdown);
+	await (await field(page)).write(markdown);
 	await page.screen.findByText("Saved. Only you see it.");
 }
 
@@ -107,20 +112,20 @@ describe("a thread", () => {
 		const { page } = await opened();
 		await select(page, "five times");
 		await pick(page, "Comment");
-		await write(page, "New thread", "Why five?");
+		await say(page, "New thread", "Why five?");
 		await press(page, "Start thread");
 		await page.screen.findByText("Why five?");
 		assert.equal(document.querySelector("article [data-marks]")?.textContent, "five times");
 		await press(page, "Reply to this thread");
-		await write(page, "Reply to this thread", "It was enough.");
+		await say(page, "Reply to this thread", "It was enough.");
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
-		await page.screen.findByText("It was enough.");
+		await says("It was enough.");
 		assert.equal(openThread().querySelector("[data-side]"), null);
 	});
 
-	for (const [action, field] of [
-		["Comment", "New thread"],
-		["Ask agent", "Your question"],
+	for (const [action, inputOf] of [
+		["Comment", async (page: ComponentPage) => (await markdownField(page, "New thread")).host],
+		["Ask agent", (page: ComponentPage) => page.screen.findByLabelText("Your question")],
 	] as const) {
 		it(`keeps the reader at the words in a long text: ${action}`, async () => {
 			const filler = Array.from({ length: 40 }, (_, i) => `Paragraph ${i} of a long text.`).join("\n\n");
@@ -129,9 +134,13 @@ describe("a thread", () => {
 			const words = page.screen.getByText(/The very/);
 			const { top } = words.getBoundingClientRect();
 			await pick(page, action);
-			const input = await page.screen.findByLabelText(field);
+			const input = await inputOf(page);
 			await waitFor(() => assert.equal(document.activeElement, input));
 			await page.loaded();
+			await page.user.keyboard("Typed");
+			await waitFor(() =>
+				assert.match(input.shadowRoot?.textContent ?? (input as HTMLTextAreaElement).value, /Typed/),
+			);
 			assert.ok(Math.abs(words.getBoundingClientRect().top - top) < 2, "the text stays where it was");
 			const box = input.getBoundingClientRect();
 			assert.ok(box.top >= 0 && box.bottom <= innerHeight, "the field is in view");
@@ -146,7 +155,7 @@ describe("a thread", () => {
 		await says("Another comment.");
 		await select(page, "a provider", openThread());
 		await pick(page, "Side thread");
-		await write(page, /Start a side thread on/, "Which one?");
+		await say(page, /Start a side thread on/, "Which one?");
 		await press(page, "Start a side thread");
 		await says("Which one?");
 		await says("Too few for a provider that is down.");
@@ -211,7 +220,7 @@ describe("a thread", () => {
 		const button = await page.screen.findByRole("button", { name: "Comment on this diagram" });
 		await page.user.hover(button);
 		await page.user.click(button);
-		await write(page, "New thread", "Where does it fail?");
+		await say(page, "New thread", "Where does it fail?");
 		await press(page, "Start thread");
 		await waitFor(() => assert.equal(openThread().getAttribute("aria-label"), "the diagram"));
 		await says("Where does it fail?");
@@ -351,10 +360,10 @@ describe("the agent", () => {
 		await started(page, id, "five times");
 		await press(page, MARK);
 		await press(page, "Reply to this thread");
-		await write(page, "Reply to this thread", "What do you think?");
+		await say(page, "Reply to this thread", "What do you think?");
 		await page.user.click(await page.screen.findByRole("checkbox"));
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
-		await page.screen.findByText("What do you think?");
+		await says("What do you think?");
 		await page.screen.findByText(/The agent can only be asked in a document that lives in a session/);
 	});
 });
@@ -414,13 +423,13 @@ describe("versions", () => {
 		await started(page, id, "five times");
 		await press(page, MARK);
 		await press(page, "Reply to this thread");
-		await write(page, "Reply to this thread", "On the first text.");
+		await say(page, "Reply to this thread", "On the first text.");
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
 		await said(2);
 		await (await held(page, id)).write.publish({ base: 1, markdown: `${TEXT}\n\nMore.` }, context);
 		await press(page, "Open version 2");
 		await press(page, "Reply to this thread");
-		await write(page, "Reply to this thread", "On the second text.");
+		await say(page, "Reply to this thread", "On the second text.");
 		await page.user.click(within(openThread()).getAllByRole("button", { name: "Reply" }).at(-1)!);
 		await said(3);
 		assert.deepEqual(
@@ -444,7 +453,7 @@ describe("a draft", () => {
 		await press(page, "Close");
 		assert.equal(page.screen.queryByText("Mine."), null, "only the published text shows");
 		await press(page, "Continue your draft");
-		assert.equal((await field(page)).value, `${TEXT}\n\nMine.`);
+		assert.equal((await field(page)).text(), `${TEXT}\n\nMine.`);
 		await press(page, "Discard draft");
 		await press(page, "Discard draft");
 		await button(page, "Edit text");
@@ -454,11 +463,12 @@ describe("a draft", () => {
 		const { page, document: id } = await opened();
 		await editTo(page, TEXT.replace("five times", "six times"));
 		const area = await field(page);
-		area.setSelectionRange(area.value.indexOf(" times"), area.value.indexOf(" times"));
+		await area.select("times");
+		await page.user.keyboard("{ArrowLeft}");
 		await (await held(page, id)).write.publish({ base: 1, markdown: `Intro.\n\n${TEXT}` }, context);
 		await page.screen.findByText(/published version 2 meanwhile/);
-		assert.equal(area.value, `Intro.\n\n${TEXT.replace("five times", "six times")}`);
-		assert.equal(area.value.slice(area.selectionStart).slice(0, 6), " times");
+		assert.equal(area.text(), `Intro.\n\n${TEXT.replace("five times", "six times")}`);
+		assert.equal(area.text().slice(area.caret()).slice(0, 5), "times");
 	});
 
 	it("asks which words to keep when both changed a sentence", async () => {
@@ -468,7 +478,7 @@ describe("a draft", () => {
 		await page.screen.findByText("Failed jobs are retried ten times.");
 		await page.screen.findByText("Failed jobs are retried six times.");
 		await press(page, "Keep yours");
-		assert.equal((await field(page)).value, TEXT.replace("five times", "six times"));
+		assert.equal((await field(page)).text(), TEXT.replace("five times", "six times"));
 		await press(page, "Publish…");
 		await button(page, "Publish");
 	});
@@ -510,7 +520,7 @@ describe("a Participant", () => {
 		const { page } = await opened({ as: "participant" });
 		await select(page, "five times");
 		await pick(page, "Comment");
-		await write(page, "New thread", "Why five?");
+		await say(page, "New thread", "Why five?");
 		await page.loaded();
 		assert.equal(page.screen.queryByRole("button", { name: "Edit text" }), null);
 		assert.equal(page.screen.queryByRole("button", { name: "Add canvas" }), null);

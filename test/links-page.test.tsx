@@ -10,6 +10,7 @@ import { waitFor, within } from "@testing-library/dom";
 import { DocumentKind, DocumentView } from "../contract.ts";
 import { linkTo } from "../links.ts";
 import { documentText } from "../text.ts";
+import { markdownField } from "./markdown-field.ts";
 
 const TEXT = "# Queue\n\nFailed jobs are retried five times.";
 
@@ -131,16 +132,17 @@ describe("typing [[", () => {
 		await make(page, "Billing", "Money.");
 		await open(page, await make(page, "Alerts", "Built on"), /Built/);
 		await press(page, "Edit text");
-		const area = await page.screen.findByLabelText<HTMLTextAreaElement>("Document in Markdown");
-		area.setSelectionRange(area.value.length, area.value.length);
-		await page.user.type(area, " [[");
+		const area = await markdownField(page, "Document in Markdown");
+		await page.user.click(area.host);
+		await page.user.keyboard("{End}");
+		await page.user.keyboard(" [[[[");
 		await waitFor(() => assert.equal(page.screen.queryAllByRole("option").length, 2));
-		await page.user.type(area, "queue");
+		await page.user.keyboard("queue");
 		await waitFor(() => assert.equal(page.screen.queryAllByRole("option").length, 1));
 		await page.user.keyboard("{Enter}");
-		await waitFor(() => assert.equal(area.value, `Built on [Job queue](marginalia:${queue})`));
-		assert.equal(area.selectionStart, area.value.length);
-		assert.equal(page.screen.queryByRole("option"), null);
+		await waitFor(() => assert.equal(area.text(), `Built on [Job queue](marginalia:${queue})`));
+		assert.equal(area.caret(), area.text().length);
+		await waitFor(() => assert.equal(page.screen.queryByRole("option"), null));
 	});
 
 	it("is what Link document does in a comment", async () => {

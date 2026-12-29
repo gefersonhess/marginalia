@@ -30,6 +30,12 @@
 		"test:page": "node test/run.mjs \"*.test.tsx\" --test-force-exit"
 	},
 	"dependencies": {
+		"@codemirror/commands": "6.11.2",
+		"@codemirror/lang-markdown": "6.5.3",
+		"@codemirror/language": "6.13.1",
+		"@codemirror/state": "6.7.6",
+		"@codemirror/view": "6.44.3",
+		"@lezer/highlight": "1.2.5",
 		"diff": "10.0.1",
 		"mdast-util-from-markdown": "2.1.0",
 		"mdast-util-gfm": "3.1.0",

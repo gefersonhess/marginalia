@@ -112,7 +112,9 @@ A mark without words then remains only for a thread that was kept although its w
 
 ## Typing Markdown (Built)
 
-A draft and a comment are typed as Markdown, in a plain field that helps:
+A draft and a comment are typed as Markdown, in an editor that keeps its marks in sight and gives them shape: a heading is
+large, a done item is struck through, a list's marks are coloured by depth. **Write**, **Both** and **Read** choose between the
+Markdown, how it reads, and the two together. A draft opens with both, and on a phone, as in a comment, with the Markdown alone.
 
 | | |
 |---|---|
@@ -122,9 +124,17 @@ A draft and a comment are typed as Markdown, in a plain field that helps:
 | Ctrl/Cmd+B, I, K | bold, italic and a link on the selected words. B and I also take the mark off |
 | `*`, `_` or a backtick over selected words | goes around them |
 | A web address pasted over selected words | makes a link of them |
+| `/` on an empty line | lists what can go there: headings, lists, a table, a quote, a code block, a diagram, a divider |
+| Selecting words | shows a toolbar for the marks, and for making the lines a heading, quote or list |
+| The caret in a table | shows a toolbar that aligns, moves, adds and deletes rows and columns, and lines the table up |
+| Tab, Shift+Tab in a table | goes to the next or the previous cell. After the last cell it adds a row |
+| Cells pasted from a spreadsheet | become a table, with columns of numbers on the right |
 
-Tab leaves the field, as it does on the rest of the page, when there is no item to go inside. Shift+Enter is always only a new
-line. Inside a code block, Enter, Tab and paste do what they always do. The browser's own undo takes back every one of these.
+Tab leaves the field, as it does on the rest of the page, when there is no item to go inside and no table. Shift+Enter is always
+only a new line. Inside a code block, Enter, Tab and paste do what they always do. Undo takes back every one of these.
+
+The editor is CodeMirror, which Marginalia brings along. Pi Roam's own `TextEditor` is made for texts that several people type in
+at once, and can't be extended. It sits in a shadow root, because the page's rules for styles refuse CodeMirror's elsewhere.
 
 ## Links between documents (Built)
 
