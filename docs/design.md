@@ -110,6 +110,22 @@ nobody can add to it. In the versions before its removal it still shows in its p
 
 A mark without words then remains only for a thread that was kept although its words are gone.
 
+## Typing Markdown (Built)
+
+A draft and a comment are typed as Markdown, in a plain field that helps:
+
+| | |
+|---|---|
+| Enter in a list | begins the next bullet, number or open checkbox, and counts the items below on |
+| Enter in an empty item | leaves the list, one level at a time |
+| Tab, Shift+Tab in an item | puts it inside the item above, or takes it out, with what it holds |
+| Ctrl/Cmd+B, I, K | bold, italic and a link on the selected words. B and I also take the mark off |
+| `*`, `_` or a backtick over selected words | goes around them |
+| A web address pasted over selected words | makes a link of them |
+
+Tab leaves the field, as it does on the rest of the page, when there is no item to go inside. Shift+Enter is always only a new
+line. Inside a code block, Enter, Tab and paste do what they always do. The browser's own undo takes back every one of these.
+
 ## Links between documents (Built)
 
 A document's text and any comment can link to another document, or to one thread in it. Every document shows what links to
@@ -361,6 +377,7 @@ Five things rested on Pi Roam's code and had never been run. All five work, and 
 5. Asking the agent with approval, and the three permissions. (Built)
 6. Drafts, pending fixes, publishing, the review and removed threads. (Built)
 7. Links between documents, **Linked from**, and new documents from a thread. (Built)
+8. Help with typing Markdown. (Built)
 
 ## Still open
 

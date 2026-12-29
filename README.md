@@ -62,6 +62,8 @@ The last two are close to a terminal on your machine. Admins have all three.
 - **Proposed changes.** On a resolved thread with a summary, an Editor presses **Propose a change**, and the agent writes what
   the thread settled into the text. Only that Editor sees the proposal. They can reword it, then add it to the pending fixes
   or discard it.
+- **Typing help.** In a draft or a comment, Enter goes on with a list and Tab puts an item inside the one above. Ctrl/Cmd+B, I
+  and K make selected words bold, italic or a link. Pasting a web address over words links them too.
 - **Links.** Type `[[` in a text or a comment to link another document, or paste what **Copy link** gives on a document or a
   thread. **Linked from**, at the end of a document, lists what links to it with the words around each link, from
   documents you may open.
