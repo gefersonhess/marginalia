@@ -5,6 +5,7 @@ import {
 	type ComponentPageOptions,
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
+import { isTextField } from "@earendil-works/pi-roam/v1/web/kit";
 import { waitFor, within } from "@testing-library/dom";
 import { DocumentKind, DocumentView } from "../contract.ts";
 import { type MarkdownField, markdownField } from "./markdown-field.ts";
@@ -129,6 +130,21 @@ describe("a Markdown field", () => {
 		await waitFor(() => assert.equal(page.screen.queryByRole("listbox"), null));
 		assert.equal(field.text(), "/");
 		assert.ok(field.isFocused());
+	});
+
+	it("keeps its keys from a plugin that takes them outside text fields", async () => {
+		const page = await opened();
+		const field = await inComment(page);
+		const take = (event: KeyboardEvent) => {
+			if (!isTextField(document.activeElement)) event.preventDefault();
+		};
+		addEventListener("keydown", take, true);
+		try {
+			await page.user.keyboard("just make 5 jobs");
+			await says(field, "just make 5 jobs");
+		} finally {
+			removeEventListener("keydown", take, true);
+		}
 	});
 
 	it("sends a comment with Ctrl and Enter", async () => {

@@ -142,17 +142,10 @@ export function MarkdownField({ label, value, onChange, onSend, onFind, autoFocu
 	const { help } = shown ?? {};
 	return (
 		<div className={styles.markdownField} ref={box}>
-			{/* biome-ignore lint/a11y/noStaticElementInteractions: the field inside takes the keys */}
-			<div
-				className={styles.fieldHost}
-				data-markdown-field=""
-				onKeyDown={(event) => {
-					// The page takes a plain key for one of its own shortcuts: it can't see that this is a field.
-					if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key !== "Escape") event.stopPropagation();
-				}}
-				ref={host}
-				role="presentation"
-			/>
+			{/* The page and other plugins look for the role before they take a plain key: they can't see the field inside. */}
+			{/* biome-ignore lint/a11y/useFocusableInteractive: the field inside takes the focus */}
+			{/* biome-ignore lint/a11y/useSemanticElements: the field inside is not a native one */}
+			<div className={styles.fieldHost} data-markdown-field="" ref={host} role="textbox" />
 			{view !== null && shown !== undefined && help !== undefined && (
 				// biome-ignore lint/a11y/noStaticElementInteractions: a press here must leave the focus in the field
 				<div
